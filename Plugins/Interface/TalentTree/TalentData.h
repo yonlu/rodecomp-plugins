@@ -32,6 +32,8 @@ namespace talents {
   struct Tree {
     lang::Text name;
     const char* icon;
+    // Texture drawn behind the tree (data/texture/<background>, 208x388), or nullptr for a plain panel.
+    const char* background;
     const Talent* talents;
     int count;
   };

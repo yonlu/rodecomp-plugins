@@ -147,15 +147,15 @@ namespace talents {
     };
 
     template <std::size_t N>
-    constexpr Tree MakeTree(lang::Text name, const char* icon, const Talent (&list)[N]) {
+    constexpr Tree MakeTree(lang::Text name, const char* icon, const char* background, const Talent (&list)[N]) {
       static_assert(N <= kMaxTalents);
-      return {name, icon, list, static_cast<int>(N)};
+      return {name, icon, background, list, static_cast<int>(N)};
     }
 
     constexpr Tree kTrees[kTreeCount] = {
-      MakeTree(L10N("Lâmina", "Blade"), "SM_TWOHAND", kBlade),
-      MakeTree(L10N("Frenesi", "Frenzy"), "LK_BERSERK", kFrenzy),
-      MakeTree(L10N("Guarda", "Guard"), "CR_AUTOGUARD", kGuard),
+      MakeTree(L10N("Lâmina", "Blade"), "SM_TWOHAND", "talenttree\\blade.bmp", kBlade),
+      MakeTree(L10N("Frenesi", "Frenzy"), "LK_BERSERK", "talenttree\\frenzy.bmp", kFrenzy),
+      MakeTree(L10N("Guarda", "Guard"), "CR_AUTOGUARD", "talenttree\\guard.bmp", kGuard),
     };
 
     int g_applied[kTreeCount][kMaxTalents];

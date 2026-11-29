@@ -7,6 +7,12 @@
 // What the trees hold and how many points are spent comes from TalentData.h only (sample data for now; nothing is
 // sent to the server). Every text is in Lang.h's languages.
 //
+// Each tree is drawn on its background picture, a texture the game's resource manager finds in the data folder or in
+// a GRF (data/texture/talenttree/<name>.bmp, 208x388: the tree's panel under its header). A tree without one gets a
+// plain tinted panel. The sample trees' pictures are in this plugin's data folder: the plugin manager installs the DLL
+// only, so they are copied into the client's data folder or packed in a GRF by hand. The bar at the bottom is the skill window's (skill_botbar_*.bmp), the one its Apply and Reset
+// buttons were drawn for.
+//
 // The window is a class of this plugin, TalentWnd, derived from CUIFrameWnd and registered with the game's
 // CUIRegisterMgr under a window id the game does not use. From then on the game treats it as one of its own:
 // UIWindowMgr::EnsureWindow creates it (its default case), CloseWindow and Esc close it, and CUIRegisterMgr remembers
@@ -79,7 +85,7 @@ namespace {
     L10N("Aplicar os pontos de talento? Isto não pode ser desfeito.", "Apply the talent points? This cannot be undone.");
   constexpr lang::Text kForgotten = L10N("Talentos de exemplo reiniciados.", "Sample talents reset.");
 
-  // Layout, in pixels of the window. The window's height adds the button bar's, read from its bitmap.
+  // Layout, in pixels of the window. The window's height adds the bottom bar's, read from its bitmap.
   constexpr int kTitleHeight = 17;
   constexpr int kMargin = 6;
   constexpr int kPanelWidth = 208;
@@ -97,7 +103,13 @@ namespace {
   constexpr int kPanelHeight = kGridTop + talents::kRows * kCellHeight + 2;
   constexpr int kContentBottom = kPanelTop + kPanelHeight + 5;
   constexpr int kWidth = 2 * kMargin + talents::kTreeCount * kPanelWidth + (talents::kTreeCount - 1) * kPanelGap;
-  constexpr int kDefaultBarHeight = 21;
+  constexpr int kArtTop = kPanelTop + kHeaderHeight;
+  constexpr int kArtHeight = kPanelHeight - kHeaderHeight;
+  constexpr int kDefaultBarHeight = 32;
+  // UINewSkillListWnd::Paint's bottom bar.
+  constexpr const char* kBarLeft = "유저인터페이스\\basic_interface\\skill_botbar_left.bmp";
+  constexpr const char* kBarMiddle = "유저인터페이스\\basic_interface\\skill_botbar_mid.bmp";
+  constexpr const char* kBarRight = "유저인터페이스\\basic_interface\\skill_botbar_right.bmp";
 
   // The window's surface takes colours as GDI does (red in the low byte); 0xFFFF00FF is its transparent colour.
   constexpr std::uint32_t Rgb(int red, int green, int blue) {
@@ -107,9 +119,11 @@ namespace {
   constexpr std::uint32_t kBody = Rgb(255, 255, 255);
   constexpr std::uint32_t kFrame = Rgb(165, 165, 165);
   constexpr std::uint32_t kWhite = Rgb(255, 255, 255);
+  constexpr std::uint32_t kShadow = Rgb(0, 0, 0);
   constexpr std::uint32_t kGold = Rgb(255, 204, 0);
   constexpr std::uint32_t kGreen = Rgb(64, 224, 64);
   constexpr std::uint32_t kLocked = Rgb(120, 120, 120);
+  constexpr std::uint32_t kLockedText = Rgb(175, 175, 175);
   constexpr std::uint32_t kPlannedText = Rgb(255, 120, 120);
   constexpr std::uint32_t kBarText = Rgb(0, 0, 0);
   constexpr std::uint32_t kBarPlanned = Rgb(0, 0, 255);
@@ -252,7 +266,7 @@ namespace {
       this->m_ownsBackgroundColor = true;
       this->m_ownsBorderColor = false;
       this->m_resolveSkin = false;
-      if (const CBitmapRes* bar = LoadBitmap("유저인터페이스\\basic_interface\\btnbar_mid.bmp")) {
+      if (const CBitmapRes* bar = LoadBitmap(kBarMiddle)) {
         this->m_barHeight = bar->image.height;
       }
       const int height = kContentBottom + this->m_barHeight;
@@ -266,7 +280,7 @@ namespace {
       this->AddCloseButton("", 0);
       this->m_apply = this->AddPlanButton("btn_apply", ID_APPLY);
       this->m_reset = this->AddPlanButton("btn_reset", ID_RESET);
-      int right = width - 8;
+      int right = width - 10;
       for (UIBitmapButton* button : {this->m_reset, this->m_apply}) {
         right -= button->BitmapWidth();
         button->Move(right, height - this->m_barHeight + (this->m_barHeight - button->BitmapHeight()) / 2);
@@ -293,7 +307,7 @@ namespace {
         this->DrawPanel(tree);
       }
 
-      this->DrawButtonBar(0, 0, 1);
+      this->DrawBar();
       const int textY = this->geometry.height - this->m_barHeight + (this->m_barHeight - 12) / 2;
       char text[96];
       std::snprintf(text, sizeof(text), lang::Get(kPoints), talents::PointsLeft());
@@ -550,7 +564,7 @@ namespace {
 
       const bool hovered = this->m_hoverTree == tree && this->m_hoverTalent >= 0 &&
                            (this->m_hoverTalent == index || list.talents[this->m_hoverTalent].prerequisite == index);
-      std::uint32_t textColor = kLocked;
+      std::uint32_t textColor = kLockedText;
       if (blocked == talents::Blocked::No) {
         textColor = kGreen;
       } else if (rank > 0) {
@@ -575,11 +589,49 @@ namespace {
 
       char text[16];
       std::snprintf(text, sizeof(text), "%d/%d", rank, talent.maxRank);
-      this->DrawTextAt(x + (kIcon - this->TextWidth(text, 0, 0, 12, 0, 0)) / 2, y + kRankTop, text, 0, 0, 12, textColor, 0, 0);
+      this->DrawShadowedText(x + (kIcon - this->TextWidth(text, 0, 0, 12, 0, 0)) / 2, y + kRankTop, text, 0, textColor, kShadow, 0, 12, 0);
       if (planned > 0) {
         std::snprintf(text, sizeof(text), "+%d", planned);
-        this->DrawTextAt(x + kIcon + 4, y - 2, text, 0, 0, 12, kPlannedText, 0, 0);
+        this->DrawShadowedText(x + kIcon + 4, y - 2, text, 0, kPlannedText, kShadow, 0, 12, 0);
       }
+    }
+
+    // The skill window's bottom bar across the window, or a plain one if the client lacks its bitmaps.
+    void DrawBar() {
+      const int height = this->geometry.height;
+      CBitmapRes* left = LoadBitmap(kBarLeft);
+      CBitmapRes* middle = LoadBitmap(kBarMiddle);
+      CBitmapRes* right = LoadBitmap(kBarRight);
+      if (left == nullptr || middle == nullptr || right == nullptr || middle->image.width <= 0) {
+        this->FillRegion(0, height - this->m_barHeight, kWidth, this->m_barHeight, Rgb(231, 231, 231));
+        this->DrawRectOutline(0, height - this->m_barHeight, kWidth, this->m_barHeight, kFrame);
+        return;
+      }
+      for (int x = left->image.width; x + middle->image.width <= kWidth; x += middle->image.width) {
+        this->DrawBitmap(x, height - middle->image.height, middle, 0);
+      }
+      this->DrawBitmap(0, height - left->image.height, left, 0);
+      this->DrawBitmap(kWidth - right->image.width, height - right->image.height, right, 0);
+    }
+
+    // A tree's background picture, or nullptr: the tree names none, the client has no such texture, or it is larger
+    // than the panel (a bitmap is copied whole).
+    CBitmapRes* LoadArt(const char* name) {
+      static std::set<std::string> missing;
+      if (name == nullptr || missing.find(name) != missing.end()) {
+        return nullptr;
+      }
+      CBitmapRes* art = ResourceMgr::Instance().Exists(name) ? LoadBitmap(name) : nullptr;
+      if (art == nullptr) {
+        missing.insert(name);
+        g_log("%s: no background texture/%s in the data folder or a GRF, drawing a plain panel", kName, name);
+      } else if (art->image.width > kPanelWidth || art->image.height > kArtHeight) {
+        missing.insert(name);
+        g_log("%s: background %s is %dx%d, larger than the panel's %dx%d, drawing a plain panel", kName, name, art->image.width,
+              art->image.height, kPanelWidth, kArtHeight);
+        art = nullptr;
+      }
+      return art;
     }
 
     void DrawPanel(int tree) {
@@ -592,6 +644,9 @@ namespace {
           channel[index] = tint.top[index] + (tint.bottom[index] - tint.top[index]) * line / (kPanelHeight - 1);
         }
         this->FillRegion(x, kPanelTop + line, kPanelWidth, std::min(2, kPanelHeight - line), Rgb(channel[0], channel[1], channel[2]));
+      }
+      if (CBitmapRes* art = this->LoadArt(list.background)) {
+        this->DrawBitmap(x, kArtTop, art, 0);
       }
       const std::uint32_t edge = Rgb(tint.bottom[0], tint.bottom[1], tint.bottom[2]);
       this->FillRegion(x, kPanelTop, kPanelWidth, kHeaderHeight, Rgb(tint.top[0] / 2, tint.top[1] / 2, tint.top[2] / 2));

@@ -16,14 +16,15 @@
 ?DragAndDrop@UIWindow@@UAEXHHH@Z 9dac24548544c946
 ?DrawAuxiliary@UIWindow@@QAEXHHHPAVCBitmapRes@@H_N@Z 2b7565944c566b2e
 ?DrawBitmap@UIWindow@@QAEXHHPAVCBitmapRes@@H@Z f95ec6250429f855
-?DrawButtonBar@UIWindow@@QAEHHHH@Z f597a29a051fb495
 ?DrawPrimitive@UIWindow@@UAEPAURenderPrimitive@@XZ 69922ad3920ea2a2
 ?DrawRectOutline@UIWindow@@QAEXHHHHI@Z 240b3e5230a2f315
 ?DrawRoundedOutline@UIWindow@@QAEXHHHHI@Z 818432cc0a170d8b
+?DrawShadowedText@UIWindow@@QAEXHHPBDHIIHHE@Z 5a5ab098ef0b0b58
 ?DrawTextAt@UIWindow@@QAEXHHPBDHHHIEE@Z 7bcefe6d1782c54d
 ?DrawTitleBar@UIWindow@@QAEH_NPBDH@Z fe81567ed1172a05
 ?DrawTransBox@UIWindow@@UAEXXZ a1e928dac7d269cb
 ?EnsureWindow@UIWindowMgr@@QAEPAVUIWindow@@H@Z ee839eedfd543118
+?Exists@ResourceMgr@@QAE_NPBD@Z d6150b3b22f053ba
 ?FillRegion@UIWindow@@QAEXHHHHI@Z d7070a7539613005
 ?FillTriangleRegion@UIWindow@@QAEXHHHHHHI@Z 1f6726295cc7ab5e
 ?GetCustomTransBoxInfo@UIWindow@@UAE_NPAX@Z baf3ef37d41e475a
@@ -90,7 +91,7 @@
 ?ToScreen@UIWindow@@QBEXAAH0@Z 15f4fd638ecfe281
 ?Update@UIWindow@@UAE_NH@Z a17634e283caa852
 ?VisitChildren@UIWindow@@UAEXXZ 3df36258f54d5b76
-# source 7d9190c2d508ddf1
+# source 0f347a50431d72e6
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@U?$_Tree_node@U?$pair@$$CBU?$pair@PB_QI@std@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@2@@std@@PAX@std@@@std@@V?$_Tree_val@U?$_Tree_simple_types@U?$pair@$$CBU?$pair@PB_QI@std@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@2@@std@@@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z bc64e68c235b440f
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@U?$_Tree_node@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@PAX@std@@@std@@V?$_Tree_val@U?$_Tree_simple_types@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z bc64e68c235b440f
@@ -372,20 +373,21 @@
 @ ??_H@YGXPAXIIP6EPAX0@Z@Z d73ec0f7fa80cd8f
 @ ??__Finstance@?1??conv_error_category@jsoncons@@YAABVerror_category@std@@XZ@YAXXZ a1e928dac7d269cb
 @ ??__Fmissing@?1??DrawIcon@TalentWnd@?A0xd56f8887@@QAEXPBDHH_N@Z@YAXXZ e54077e369ef9764
+@ ??__Fmissing@?1??LoadArt@TalentWnd@?A0xd56f8887@@QAEPAVCBitmapRes@@PBD@Z@YAXXZ e54077e369ef9764
 @ ?ApplyPlan@talents@@YA_NXZ 3976561b52e4659c
 @ ?BitmapHeight@UIBitmapButton@@QBEHXZ e419696563c0cb77
 @ ?BitmapWidth@UIBitmapButton@@QBEHXZ 31704c398c900034
 @ ?DiscardPlan@talents@@YA_NXZ 53a05e5ecf75b2a7
-@ ?ForgetAll@talents@@YA_NXZ b84ffe49d6ad90ff
+@ ?ForgetAll@talents@@YA_NXZ fac94f750aee2ff9
 @ ?Get@lang@@YAPBDABUText@1@@Z f583991ed80b6017
-@ ?GetTree@talents@@YAABUTree@1@H@Z f7baa08fdac5c22a
-@ ?LearnBlocked@talents@@YA?AW4Blocked@1@HH@Z d9f9317f58270940
-@ ?Plan@talents@@YA_NHH@Z f11ae4cda69435a2
-@ ?Planned@talents@@YAHHH@Z 8350ccee498e9c86
+@ ?GetTree@talents@@YAABUTree@1@H@Z c9a299fa2a9747cd
+@ ?LearnBlocked@talents@@YA?AW4Blocked@1@HH@Z fc52e2f5de026d47
+@ ?Plan@talents@@YA_NHH@Z 2a846d07af1c4954
+@ ?Planned@talents@@YAHHH@Z 42424c1f7494a4c9
 @ ?PlannedPoints@talents@@YAHXZ 87a22aa30bd8fa25
-@ ?PointsIn@talents@@YAHH@Z b875ac8dd2464de3
-@ ?PointsLeft@talents@@YAHXZ 422dc48252a2e171
-@ ?Rank@talents@@YAHHH@Z b5bee00e9cb96718
+@ ?PointsIn@talents@@YAHH@Z ee7a428271b084b9
+@ ?PointsLeft@talents@@YAHXZ 4421557ae0ed9462
+@ ?Rank@talents@@YAHHH@Z 316ac6e07f2ca4f4
 @ ?Select@lang@@YAXW4Language@1@@Z e86af041a4dffa97
 @ ?SetDisabled@UIButton@@QAEXE@Z d605add159bb0708
 @ ?SetId@UIWindow@@UAEXH@Z ca623ffc261bca39
@@ -566,7 +568,7 @@
 @ static:??$Hook@P8CSession@@AEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@ZP8SessionHook@?A@@AEH012@Z@ro@@YA_NPBURoHostApi@@P8CSession@@AEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@ZP8SessionHook@?A@@AEH123@ZAAP82@AEH123@Z1@Z bf1e15ab2fb76d08
 @ static:??$Hook@P8CUIRegisterMgr@@AEXXZP8RegisterHook@?A@@AEXXZ@ro@@YA_NPBURoHostApi@@P8CUIRegisterMgr@@AEXXZP8RegisterHook@?A@@AEXXZAAP82@AEXXZPBD@Z bf1e15ab2fb76d08
 @ static:??$Hook@P8UIWindowMgr@@AEPAVUIWindow@@H@ZP8WindowMgrHook@?A@@AEPAV2@H@Z@ro@@YA_NPBURoHostApi@@P8UIWindowMgr@@AEPAVUIWindow@@H@ZP8WindowMgrHook@?A@@AEPAV3@H@ZAAP82@AEPAV3@H@ZPBD@Z bf1e15ab2fb76d08
-@ static:??0TalentWnd@?A@@QAE@XZ 864fadd5eb7b3ed8
+@ static:??0TalentWnd@?A@@QAE@XZ 1d92a5c07e579976
 @ static:??1TalentWnd@?A@@UAE@XZ 62352feb62000d01
 @ static:??_GTalentWnd@?A@@UAEPAXI@Z c44f0d8d0e990aa7
 @ static:??__Eg_bound@?A@@YAXXZ 5bec7a7193b1c4b0
@@ -577,44 +579,46 @@
 @ static:?AppendLine@?A@@YAXPAVUITextViewer@@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 74f51fc6387cd127
 @ static:?CloseTalentDescription@?A@@YAXXZ d4ea684fc849ecf8
 @ static:?Convert@?A@lang@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@PB_QI@Z 23ac90dcce9c15bd
-@ static:?CreateTalentWnd@?A@@YAPAVCUIFrameWnd@@XZ 9d87df3c2a3d6690
+@ static:?CreateTalentWnd@?A@@YAPAVCUIFrameWnd@@XZ 8f42ea2536a6e6e8
 @ static:?DrawArrow@TalentWnd@?A@@QAEXHABUTalent@talents@@0I@Z 07f53a57638d1231
+@ static:?DrawBar@TalentWnd@?A@@QAEXXZ af47ad9c601b7fce
 @ static:?DrawIcon@TalentWnd@?A@@QAEXPBDHH_N@Z 478e59f4f414a47b
-@ static:?DrawPanel@TalentWnd@?A@@QAEXH@Z bb59fbd35c8b64ae
-@ static:?DrawTalent@TalentWnd@?A@@QAEXHH@Z 76282af8f4ca03af
+@ static:?DrawPanel@TalentWnd@?A@@QAEXH@Z 55a81f560fab6b11
+@ static:?DrawTalent@TalentWnd@?A@@QAEXHH@Z 5443bf8e431cc0b0
 @ static:?EnsureWindowDetour@WindowMgrHook@?A@@QAEPAVUIWindow@@H@Z 4863d2ab6519e586
-@ static:?FillDescription@?A@@YAXPAVUISkillDescribeWnd@@HH@Z f0795a8833aaac22
+@ static:?FillDescription@?A@@YAXPAVUISkillDescribeWnd@@HH@Z c39beb1d20e94119
 @ static:?ForgetSamplePoints@?A@@YAXXZ 23c935748f49456d
-@ static:?GetTalkTypeDetour@SessionHook@?A@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z d4f8e775c1651a15
-@ static:?Hover@TalentWnd@?A@@QAEXHH@Z d7fd9a2445ed8f3a
+@ static:?GetTalkTypeDetour@SessionHook@?A@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z bc4f172ecb622d00
+@ static:?Hover@TalentWnd@?A@@QAEXHH@Z 5d550aac5a647623
 @ static:?IconX@?A@@YAHHABUTalent@talents@@@Z 3a008dde86219a65
 @ static:?IconY@?A@@YAHABUTalent@talents@@@Z b75f36f2977694eb
-@ static:?Initialize@TalentWnd@?A@@UAEXXZ 76c38f5b82515d1b
-@ static:?Learn@TalentWnd@?A@@QAE_NHH@Z c2f78e2af2eaa0ed
+@ static:?Initialize@TalentWnd@?A@@UAEXXZ 7115332cfa4371a3
+@ static:?Learn@TalentWnd@?A@@QAE_NHH@Z 7c803120930237ca
+@ static:?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z c6cd566a897a8e3c
 @ static:?LoadBitmapA@?A@@YAPAVCBitmapRes@@PBD@Z 60a80482cf16adb9
-@ static:?LoadDetour@RegisterHook@?A@@QAEXXZ 0b63e3226a87052e
+@ static:?LoadDetour@RegisterHook@?A@@QAEXXZ 03c9a432da8f9ad7
 @ static:?Notify@?A@@YGP6GHXZIPAUDelayLoadInfo@@@Z f31d600602b3b2d7
-@ static:?OnCreate@TalentWnd@?A@@UAEXHH@Z d0d86e523985f7dc
-@ static:?OnLBtnDblClk@TalentWnd@?A@@UAEXHH@Z 65c0f8892629c662
-@ static:?OnLBtnDown@TalentWnd@?A@@UAEXHH@Z e469529c4211909a
-@ static:?OnMouseHover@TalentWnd@?A@@UAEXHH@Z 367901e77b50dc14
+@ static:?OnCreate@TalentWnd@?A@@UAEXHH@Z 3de2a622e4ca9c13
+@ static:?OnLBtnDblClk@TalentWnd@?A@@UAEXHH@Z e7b7a3d97bca298d
+@ static:?OnLBtnDown@TalentWnd@?A@@UAEXHH@Z 66c09d791e93f30b
+@ static:?OnMouseHover@TalentWnd@?A@@UAEXHH@Z 4801341c0a59f43c
 @ static:?OnMouseLeave@TalentWnd@?A@@UAEXXZ 0f101280b318dc53
-@ static:?OnMouseMove@TalentWnd@?A@@UAEXHH@Z 127c204de019b48a
-@ static:?OnRBtnUp@TalentWnd@?A@@UAEXHH@Z cb2dd83487587460
-@ static:?Paint@TalentWnd@?A@@UAEXXZ c2e9ba311a91b61f
+@ static:?OnMouseMove@TalentWnd@?A@@UAEXHH@Z 3cb43915066f39d5
+@ static:?OnRBtnUp@TalentWnd@?A@@UAEXHH@Z 6fa0efa316e19722
+@ static:?Paint@TalentWnd@?A@@UAEXXZ bed31c8aa7c11265
 @ static:?PanelX@?A@@YAHH@Z 838f6b7ac966b1ce
-@ static:?PointsAbove@?A@talents@@YAHHH@Z ffc2a490ce49794e
-@ static:?Refresh@TalentWnd@?A@@QAEXXZ 242d725179ce45be
-@ static:?Registry@?A@@YAPAVCUIRegisterMgr@@XZ 79f1a62287d64c2a
+@ static:?PointsAbove@?A@talents@@YAHHH@Z 72b3f400a08a1cbc
+@ static:?Refresh@TalentWnd@?A@@QAEXXZ a97000ab78394571
+@ static:?Registry@?A@@YAPAVCUIRegisterMgr@@XZ f79191b133b3ea07
 @ static:?Rgb@?A@@YAIHHH@Z 86fb3a606351deb4
 @ static:?SendMsg@TalentWnd@?A@@UAEHPAVUIWindow@@HHHHH@Z 3c35ecb796eaa77a
 @ static:?SetHover@TalentWnd@?A@@QAEXHH@Z acf70d25c49f290a
-@ static:?ShowNameTooltip@TalentWnd@?A@@QAEXHH@Z 303efd2f5dd30614
+@ static:?ShowNameTooltip@TalentWnd@?A@@QAEXHH@Z 258cf6aaf2d5aabc
 @ static:?StoreInfo@TalentWnd@?A@@UAEXXZ 583cf99077662dfa
-@ static:?TalentAt@TalentWnd@?A@@QBE_NHHAAH0@Z 58809a0dde78f74b
+@ static:?TalentAt@TalentWnd@?A@@QBE_NHHAAH0@Z 23001e6a7184da44
 @ static:?TalentDescription@?A@@YAPAVUISkillDescribeWnd@@XZ 95017525b325e301
-@ static:?ToggleWindow@?A@@YAXXZ ad9bfb712a463359
-@ static:?Valid@?A@talents@@YA_NHH@Z 68e80c193f96aa86
+@ static:?ToggleWindow@?A@@YAXXZ f07d6c1eb087df97
+@ static:?Valid@?A@talents@@YA_NHH@Z 2d4317ff7357af85
 @ static:__ehhandler$??$?0ABU?$pair@PB_QI@std@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@1@$0A@@?$pair@$$CBU?$pair@PB_QI@std@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@2@@std@@QAE@ABU?$pair@PB_QI@1@$$QAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@1@@Z 655c62ffc7b35bea
 @ static:__ehhandler$??$?0ABU?$pair@PB_QI@std@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@1@@?$_Tree_temp_node@V?$allocator@U?$_Tree_node@U?$pair@$$CBU?$pair@PB_QI@std@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@2@@std@@PAX@std@@@std@@@std@@QAE@AAV?$allocator@U?$_Tree_node@U?$pair@$$CBU?$pair@PB_QI@std@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@2@@std@@PAX@std@@@1@PAU?$_Tree_node@U?$pair@$$CBU?$pair@PB_QI@std@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@2@@std@@PAX@1@ABU?$pair@PB_QI@1@$$QAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@1@@Z 0da3563cf4e6a407
 @ static:__ehhandler$??$?0P6APAVCUIFrameWnd@@XZ$0A@@?$function@$$A6APAVCUIFrameWnd@@XZ@std@@QAE@P6APAVCUIFrameWnd@@XZ@Z c79fa7e553325ca4
@@ -677,6 +681,7 @@
 @ static:__ehhandler$??_Gexception@std@@UAEPAXI@Z 2a69b55f23d4da86
 @ static:__ehhandler$??__Fconverted@?1??Get@lang@@YAPBDABUText@1@@Z@YAXXZ 752cd56858adec6f
 @ static:__ehhandler$??__Fmissing@?1??DrawIcon@TalentWnd@?A@@QAEXPBDHH_N@Z@YAXXZ 5c70bc91a849a7d6
+@ static:__ehhandler$??__Fmissing@?1??LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z@YAXXZ 5c70bc91a849a7d6
 @ static:__ehhandler$?AddPlanButton@TalentWnd@?A@@QAEPAVUIBitmapButton@@PBDH@Z 63a99f3c15028bfb
 @ static:__ehhandler$?AppendLine@?A@@YAXPAVUITextViewer@@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 2e7c37ae10f9775b
 @ static:__ehhandler$?Convert@?A@lang@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@PB_QI@Z 8c414bf68c62ac60
@@ -685,6 +690,7 @@
 @ static:__ehhandler$?FillDescription@?A@@YAXPAVUISkillDescribeWnd@@HH@Z c76d111802e8ec42
 @ static:__ehhandler$?Get@lang@@YAPBDABUText@1@@Z 9c2fafa8b5e27632
 @ static:__ehhandler$?GetTalkTypeDetour@SessionHook@?A@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z 99bc739dc97f611d
+@ static:__ehhandler$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z 0cd7f9c8cb453d2f
 @ static:__ehhandler$?LoadDetour@RegisterHook@?A@@QAEXXZ 18da0e0a1443c6c1
 @ static:__ehhandler$?Registry@?A@@YAPAVCUIRegisterMgr@@XZ 18da0e0a1443c6c1
 @ static:__ehhandler$?ToggleWindow@?A@@YAXXZ 18da0e0a1443c6c1
@@ -769,6 +775,7 @@
 @ static:__unwindfunclet$??_Gbad_array_new_length@std@@UAEPAXI@Z$1 07e7236f23239636
 @ static:__unwindfunclet$??__Fconverted@?1??Get@lang@@YAPBDABUText@1@@Z@YAXXZ$0 752cd56858adec6f
 @ static:__unwindfunclet$??__Fmissing@?1??DrawIcon@TalentWnd@?A@@QAEXPBDHH_N@Z@YAXXZ$0 5c70bc91a849a7d6
+@ static:__unwindfunclet$??__Fmissing@?1??LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z@YAXXZ$0 5c70bc91a849a7d6
 @ static:__unwindfunclet$?AddPlanButton@TalentWnd@?A@@QAEPAVUIBitmapButton@@PBDH@Z$0 63a99f3c15028bfb
 @ static:__unwindfunclet$?AddPlanButton@TalentWnd@?A@@QAEPAVUIBitmapButton@@PBDH@Z$1 63a99f3c15028bfb
 @ static:__unwindfunclet$?AddPlanButton@TalentWnd@?A@@QAEPAVUIBitmapButton@@PBDH@Z$2 63a99f3c15028bfb
@@ -821,6 +828,16 @@
 @ static:__unwindfunclet$?GetTalkTypeDetour@SessionHook@?A@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z$0 99bc739dc97f611d
 @ static:__unwindfunclet$?GetTalkTypeDetour@SessionHook@?A@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z$1 99bc739dc97f611d
 @ static:__unwindfunclet$?GetTalkTypeDetour@SessionHook@?A@@QAEHPBDPAHPAV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z$2 99bc739dc97f611d
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$0 0cd7f9c8cb453d2f
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$1 0cd7f9c8cb453d2f
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$2 0cd7f9c8cb453d2f
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$3 0cd7f9c8cb453d2f
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$4 0cd7f9c8cb453d2f
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$5 0cd7f9c8cb453d2f
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$6 0cd7f9c8cb453d2f
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$7 0cd7f9c8cb453d2f
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$8 0cd7f9c8cb453d2f
+@ static:__unwindfunclet$?LoadArt@TalentWnd@?A@@QAEPAVCBitmapRes@@PBD@Z$9 0cd7f9c8cb453d2f
 @ static:__unwindfunclet$?LoadDetour@RegisterHook@?A@@QAEXXZ$0 18da0e0a1443c6c1
 @ static:__unwindfunclet$?LoadDetour@RegisterHook@?A@@QAEXXZ$1 18da0e0a1443c6c1
 @ static:__unwindfunclet$?Registry@?A@@YAPAVCUIRegisterMgr@@XZ$0 18da0e0a1443c6c1
