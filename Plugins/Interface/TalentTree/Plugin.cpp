@@ -1,0 +1,723 @@
+// A talent window: three talent trees side by side in one frame window, with arrows from a talent to the one it
+// unlocks. It works like the skill window's tree. A left click plans one more rank and the Apply and Reset buttons of
+// the button bar keep or drop the planned ranks (UINewSkillListWnd's btn_apply and btn_reset). The talent under the
+// cursor and the one it requires get the skill tree's highlight box (UINewSkillListWnd::DrawSkillTree) and the
+// talent's name as a tooltip. A right click opens the game's own skill description window (UISkillDescribeWnd) with
+// the talent's text: its two text viewers are filled here as its UM_SKILLDESCRIBE handler fills them for a skill.
+// What the trees hold and how many points are spent comes from TalentData.h only (sample data for now; nothing is
+// sent to the server). Every text is in Lang.h's languages.
+//
+// The window is a class of this plugin, TalentWnd, derived from CUIFrameWnd and registered with the game's
+// CUIRegisterMgr under a window id the game does not use. From then on the game treats it as one of its own:
+// UIWindowMgr::EnsureWindow creates it (its default case), CloseWindow and Esc close it, and CUIRegisterMgr remembers
+// where the player left it.
+//
+// Hooks:
+// - CUIRegisterMgr::Load (run once from InitializeManagers): registers the window first, so Load also reads its saved
+//   position. If that hook never ran, the command registers it on first use.
+// - CSession::GetTalkType: the Command setting toggles the window while in game and reports talk type -1 with offset
+//   -1, which the chat window passes on without doing anything (as GrfSlashCommand does). Followed by "reset" it
+//   forgets every sample point instead.
+// - UIWindowMgr::EnsureWindow: a map change deletes every window (UIWindowMgr::ClearMapWindows) and the game only
+//   reopens a fixed list of its own. When the talent window was open at that moment, it is reopened right after the
+//   game recreates WID_BASICINFOWND, where the game reopens the others.
+#include "RoPlugin.h"
+
+#include "Lang.h"
+#include "TalentData.h"
+
+#include "Client/Input/InputCharset.h"
+#include "Client/Input/Language.h"
+#include "Client/Mode/CMode.h"
+#include "Client/Mode/ModeMgr.h"
+#include "Client/Session/Session.h"
+#include "Render/Renderer.h"
+#include "Resource/Bitmap/BitmapResource.h"
+#include "Resource/Bitmap/TextureNames.h"
+#include "Resource/ResourceMgr.h"
+#include "UI/Buttons/UIBitmapButton.h"
+#include "UI/Skill/UISkillDescribeWnd.h"
+#include "UI/Text/UITextViewer.h"
+#include "UI/Text/UITransBalloonText.h"
+#include "UI/Window/FrameSkin.h"
+#include "UI/Window/UIEnums.h"
+#include "UI/Window/UIRegisterMgr.h"
+#include "UI/Window/UIWindowMgr.h"
+#include "UI/Window/WindowId.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <set>
+#include <string>
+#include <vector>
+
+#define L10N(portuguese, english) {{u8##portuguese, u8##english}}
+
+namespace {
+  constexpr const char* kName = "TalentTree";
+  // Not a window of the game: CUIRegisterMgr's own ids are 10001 to 10033, and UIWindowMgr::policy (which every
+  // button asks before sending its command) ends at 10040.
+  constexpr int kWindowId = 10036;
+  // UISkillDescribeWnd::m_skillId while it shows the talent `tree`, `index`: below every skill id, so the skill
+  // window never takes it for the description of one of its skills.
+  constexpr int kDescribeBase = -1000;
+
+  constexpr lang::Text kTitle = L10N("Talentos", "Talents");
+  constexpr lang::Text kPoints = L10N("Pontos de talento: %d", "Talent points: %d");
+  constexpr lang::Text kPointsPlanned = L10N("(%d a aplicar)", "(%d to apply)");
+  constexpr lang::Text kTooltip = L10N("%s (%d/%d)", "%s (%d/%d)");
+  constexpr lang::Text kRank = L10N("Nível: %d / %d", "Rank: %d / %d");
+  constexpr lang::Text kRankPlanned = L10N("Nível: %d / %d  ^0000FF(+%d a aplicar)^000000", "Rank: %d / %d  ^0000FF(+%d to apply)^000000");
+  constexpr lang::Text kNeedsRow = L10N("Requer %d pontos em %s.", "Requires %d points in %s.");
+  constexpr lang::Text kNeedsTalent = L10N("Requer %s no nível %d.", "Requires %s at rank %d.");
+  constexpr lang::Text kMaxRank = L10N("Nível máximo.", "Maximum rank.");
+  constexpr lang::Text kNoPoints = L10N("Sem pontos de talento.", "No talent points left.");
+  constexpr lang::Text kCanLearn = L10N("Clique com o botão esquerdo para aprender.", "Left-click to learn.");
+  constexpr lang::Text kConfirm =
+    L10N("Aplicar os pontos de talento? Isto não pode ser desfeito.", "Apply the talent points? This cannot be undone.");
+  constexpr lang::Text kForgotten = L10N("Talentos de exemplo reiniciados.", "Sample talents reset.");
+
+  // Layout, in pixels of the window. The window's height adds the button bar's, read from its bitmap.
+  constexpr int kTitleHeight = 17;
+  constexpr int kMargin = 6;
+  constexpr int kPanelWidth = 208;
+  constexpr int kPanelGap = 6;
+  constexpr int kPanelTop = kTitleHeight + 5;
+  constexpr int kHeaderHeight = 30;
+  constexpr int kCellWidth = 48;
+  constexpr int kCellHeight = 54;
+  constexpr int kIcon = 24;
+  // The rank under an icon: where its text starts and where an arrow down from the icon may start.
+  constexpr int kRankTop = kIcon + 3;
+  constexpr int kRankBottom = kRankTop + 13;
+  constexpr int kGridLeft = (kPanelWidth - talents::kColumns * kCellWidth) / 2;
+  constexpr int kGridTop = kHeaderHeight + 8;
+  constexpr int kPanelHeight = kGridTop + talents::kRows * kCellHeight + 2;
+  constexpr int kContentBottom = kPanelTop + kPanelHeight + 5;
+  constexpr int kWidth = 2 * kMargin + talents::kTreeCount * kPanelWidth + (talents::kTreeCount - 1) * kPanelGap;
+  constexpr int kDefaultBarHeight = 21;
+
+  // The window's surface takes colours as GDI does (red in the low byte); 0xFFFF00FF is its transparent colour.
+  constexpr std::uint32_t Rgb(int red, int green, int blue) {
+    return static_cast<std::uint32_t>(red | (green << 8) | (blue << 16));
+  }
+  constexpr std::uint32_t kTransparent = 0xFFFF00FF;
+  constexpr std::uint32_t kBody = Rgb(255, 255, 255);
+  constexpr std::uint32_t kFrame = Rgb(165, 165, 165);
+  constexpr std::uint32_t kWhite = Rgb(255, 255, 255);
+  constexpr std::uint32_t kGold = Rgb(255, 204, 0);
+  constexpr std::uint32_t kGreen = Rgb(64, 224, 64);
+  constexpr std::uint32_t kLocked = Rgb(120, 120, 120);
+  constexpr std::uint32_t kPlannedText = Rgb(255, 120, 120);
+  constexpr std::uint32_t kBarText = Rgb(0, 0, 0);
+  constexpr std::uint32_t kBarPlanned = Rgb(0, 0, 255);
+  // UINewSkillListWnd::DrawSkillTree's boxes, as it passes them: around the skill under the cursor and the skills it
+  // requires, and around a skill with a planned level.
+  constexpr std::uint32_t kHighlightFill = 0xCCC0FF;
+  constexpr std::uint32_t kHighlightEdge = 0xC1B6FF;
+  constexpr std::uint32_t kPlannedFill = 0xF0C4AF;
+
+  struct Tint {
+    int top[3];
+    int bottom[3];
+  };
+  // One background per tree, top to bottom.
+  constexpr Tint kTints[talents::kTreeCount] = {
+    {{104, 66, 30}, {34, 22, 14}},
+    {{120, 34, 26}, {38, 12, 12}},
+    {{44, 76, 112}, {14, 24, 40}},
+  };
+
+  // CBitmapRes::CreateAuxiliary's grey copy of a bitmap, the one the skill window draws for a skill not learned.
+  constexpr int kGreyIcon = 1;
+
+  std::string g_command;
+  bool g_reopen;
+  void (*g_log)(const char* format, ...);
+  // Singleton<CUIRegisterMgr>::GetInstance of the exe: the header's inline copy would need the exe's s_instance,
+  // which is not among the globals plugins link against.
+  CUIRegisterMgr* (*g_registerMgr)();
+
+  void (CUIRegisterMgr::*g_load)();
+  int (CSession::*g_getTalkType)(const char*, int*, std::string*);
+  UIWindow* (UIWindowMgr::*g_ensureWindow)(int);
+
+  int PanelX(int tree) {
+    return kMargin + tree * (kPanelWidth + kPanelGap);
+  }
+
+  int IconX(int tree, const talents::Talent& talent) {
+    return PanelX(tree) + kGridLeft + talent.column * kCellWidth + (kCellWidth - kIcon) / 2;
+  }
+
+  int IconY(const talents::Talent& talent) {
+    return kPanelTop + kGridTop + talent.row * kCellHeight + 4;
+  }
+
+  CBitmapRes* LoadBitmap(const char* name) {
+    return static_cast<CBitmapRes*>(ResourceMgr::Instance().Load(Resolve(name)));
+  }
+
+  // The game's description window while it shows a talent, or nullptr.
+  UISkillDescribeWnd* TalentDescription() {
+    UISkillDescribeWnd* describe = static_cast<UISkillDescribeWnd*>(g_windowMgr.LookupWindow(WID_SKILLDESCRIBEWND));
+    return describe != nullptr && describe->m_skillId <= kDescribeBase ? describe : nullptr;
+  }
+
+  void AppendLine(UITextViewer* viewer, const std::string& line) {
+    std::string text = g_serverLanguage->Prefix(true) + line;
+    viewer->SendMsg(nullptr, UM_SETTEXT, reinterpret_cast<std::intptr_t>(text.data()), 0, 1, 1);
+  }
+
+  // What UISkillDescribeWnd::SendMsg(UM_SKILLDESCRIBE) does for a skill, with a talent's text: the name and rank in
+  // the two header lines, the rest below, and the window as tall as its lines.
+  void FillDescription(UISkillDescribeWnd* describe, int tree, int index) {
+    const talents::Tree& list = talents::GetTree(tree);
+    const talents::Talent& talent = list.talents[index];
+    const int rank = talents::Rank(tree, index);
+    const int planned = talents::Planned(tree, index);
+    char text[256];
+
+    describe->m_closeButton->Move(-100, -100);
+    if (g_windowMgr.LookupWindow(WID_SKILLDELAYINFO)) {
+      g_windowMgr.CloseWindow(WID_SKILLDELAYINFO);
+    }
+    describe->skillName = describe->descriptionText = lang::Get(talent.name);
+    describe->iconName.clear();
+    describe->m_skillId = kDescribeBase - tree * 100 - index;
+    describe->m_delayButton->Enable(0);
+    describe->m_text->Clear();
+    describe->m_viewer->Clear();
+
+    AppendLine(describe->m_text, lang::Get(talent.name));
+    if (planned > 0) {
+      std::snprintf(text, sizeof(text), lang::Get(kRankPlanned), rank, talent.maxRank, planned);
+    } else {
+      std::snprintf(text, sizeof(text), lang::Get(kRank), rank, talent.maxRank);
+    }
+    AppendLine(describe->m_text, text);
+
+    AppendLine(describe->m_viewer, lang::Get(talent.description));
+    AppendLine(describe->m_viewer, " ");
+    const talents::Blocked blocked = talents::LearnBlocked(tree, index);
+    if (talent.row > 0) {
+      std::snprintf(text, sizeof(text), lang::Get(kNeedsRow), talent.row * talents::kPointsPerRow, lang::Get(list.name));
+      AppendLine(describe->m_viewer, std::string(blocked == talents::Blocked::Row ? "^FF0000" : "^777777") + text + "^000000");
+    }
+    if (talent.prerequisite >= 0) {
+      const talents::Talent& required = list.talents[talent.prerequisite];
+      std::snprintf(text, sizeof(text), lang::Get(kNeedsTalent), lang::Get(required.name), required.maxRank);
+      const bool met = talents::Rank(tree, talent.prerequisite) >= required.maxRank;
+      AppendLine(describe->m_viewer, std::string(met ? "^777777" : "^FF0000") + text + "^000000");
+    }
+    if (blocked == talents::Blocked::MaxRank) {
+      AppendLine(describe->m_viewer, std::string("^996600") + lang::Get(kMaxRank) + "^000000");
+    } else if (blocked == talents::Blocked::NoPoints) {
+      AppendLine(describe->m_viewer, std::string("^FF0000") + lang::Get(kNoPoints) + "^000000");
+    } else if (blocked == talents::Blocked::No) {
+      AppendLine(describe->m_viewer, std::string("^008800") + lang::Get(kCanLearn) + "^000000");
+    }
+
+    int height = 18 * static_cast<int>(describe->m_text->lines.size());
+    describe->m_text->Resize(describe->m_text->geometry.width, height);
+    describe->m_viewer->Move(describe->m_viewer->geometry.x, describe->m_text->geometry.height + describe->m_text->geometry.y);
+    int viewerHeight = 18 * static_cast<int>(describe->m_viewer->lines.size()) + 4;
+    height += viewerHeight;
+    if (height > g_renderer->viewport.height - 50) {
+      height = g_renderer->viewport.height - 50;
+      viewerHeight = height - describe->m_text->geometry.height;
+    }
+    describe->m_viewer->Resize(describe->m_viewer->geometry.width, viewerHeight);
+    describe->Resize(describe->geometry.width, height + 6);
+    describe->Invalidate();
+    g_windowMgr.Promote(describe);
+  }
+
+  void CloseTalentDescription() {
+    if (TalentDescription() != nullptr) {
+      g_windowMgr.CloseWindow(WID_SKILLDESCRIBEWND);
+    }
+  }
+
+  class TalentWnd : public CUIFrameWnd {
+  public:
+    TalentWnd() : m_hoverTree(-1), m_hoverTalent(-1), m_tipKey(-1), m_barHeight(kDefaultBarHeight), m_apply(nullptr), m_reset(nullptr) {}
+
+    // Called by CUIRegisterMgr::Create right after the constructor and SetId.
+    void Initialize() override {
+      // The names are rodecomp's; what Create and ~CUIFrameWnd do with the two flags is restore and remember the
+      // window's position (the first) and its size (the second).
+      this->m_ownsBackgroundColor = true;
+      this->m_ownsBorderColor = false;
+      this->m_resolveSkin = false;
+      if (const CBitmapRes* bar = LoadBitmap("유저인터페이스\\basic_interface\\btnbar_mid.bmp")) {
+        this->m_barHeight = bar->image.height;
+      }
+      const int height = kContentBottom + this->m_barHeight;
+      this->Resize(kWidth, height);
+      this->Move(std::max(0, (g_renderer->viewport.width - kWidth) / 2), std::max(0, (g_renderer->viewport.height - height) / 2));
+      this->OnCreate(kWidth, height);
+      this->OnInit();
+    }
+
+    void OnCreate(int width, int height) override {
+      this->AddCloseButton("", 0);
+      this->m_apply = this->AddPlanButton("btn_apply", ID_APPLY);
+      this->m_reset = this->AddPlanButton("btn_reset", ID_RESET);
+      int right = width - 8;
+      for (UIBitmapButton* button : {this->m_reset, this->m_apply}) {
+        right -= button->BitmapWidth();
+        button->Move(right, height - this->m_barHeight + (this->m_barHeight - button->BitmapHeight()) / 2);
+        right -= 4;
+      }
+      this->Refresh();
+    }
+
+    // UIWindowMgr calls this before it deletes a window. CloseWindow has taken the window out of
+    // UIWindowMgr::windows by then; ClearMapWindows (a map change) has not.
+    void StoreInfo() override {
+      const auto entry = g_windowMgr.windows.find(static_cast<WindowId>(kWindowId));
+      g_reopen = entry != g_windowMgr.windows.end() && entry->second == this;
+    }
+
+    void Paint() override {
+      const int bodyHeight = this->geometry.height - kTitleHeight - this->m_barHeight;
+      this->ClearSurface(kTransparent);
+      this->FillRegion(0, kTitleHeight, kWidth, bodyHeight, kBody);
+      this->FillRegion(0, kTitleHeight, 1, bodyHeight, kFrame);
+      this->FillRegion(kWidth - 1, kTitleHeight, 1, bodyHeight, kFrame);
+      this->DrawTitleBar(true, lang::Get(kTitle), 0);
+      for (int tree = 0; tree < talents::kTreeCount; ++tree) {
+        this->DrawPanel(tree);
+      }
+
+      this->DrawButtonBar(0, 0, 1);
+      const int textY = this->geometry.height - this->m_barHeight + (this->m_barHeight - 12) / 2;
+      char text[96];
+      std::snprintf(text, sizeof(text), lang::Get(kPoints), talents::PointsLeft());
+      this->DrawTextAt(10, textY, text, 0, 0, 12, kBarText, 0, 0);
+      if (const int planned = talents::PlannedPoints()) {
+        const int x = 10 + this->TextWidth(text, 0, 0, 12, 0, 0) + 8;
+        std::snprintf(text, sizeof(text), lang::Get(kPointsPlanned), planned);
+        this->DrawTextAt(x, textY, text, 0, 0, 12, kBarPlanned, 0, 0);
+      }
+    }
+
+    void OnLBtnDown(int x, int y) override {
+      if (!this->Learn(x, y)) {
+        this->UIFrameWnd::OnLBtnDown(x, y);
+      }
+    }
+
+    // The second click of a quick pair arrives as a double click only.
+    void OnLBtnDblClk(int x, int y) override {
+      this->Learn(x, y);
+    }
+
+    // As UINewSkillListWnd::OnRBtnUp: the description of the talent under the cursor, or none if it is the one shown.
+    void OnRBtnUp(int x, int y) override {
+      int tree;
+      int index;
+      if (!this->TalentAt(x, y, tree, index)) {
+        return;
+      }
+      const UISkillDescribeWnd* shown = TalentDescription();
+      if (shown != nullptr && shown->m_skillId == kDescribeBase - tree * 100 - index) {
+        g_windowMgr.CloseWindow(WID_SKILLDESCRIBEWND);
+        return;
+      }
+      UIWindow* window = g_windowMgr.EnsureWindow(WID_SKILLDESCRIBEWND);
+      if (window == nullptr) {
+        return;
+      }
+      FillDescription(static_cast<UISkillDescribeWnd*>(window), tree, index);
+
+      int originX = 0;
+      int originY = 0;
+      this->ToScreen(originX, originY);
+      int left = x + originX + 24;
+      const int bottom = y + originY;
+      if (left + window->geometry.width > g_renderer->viewport.width) {
+        left -= window->geometry.width + 48;
+      }
+      int top = bottom + window->geometry.height > g_renderer->viewport.height ? bottom - window->geometry.height : bottom;
+      if (top < 0) {
+        top = 0;
+      }
+      window->Move(left, top);
+      g_windowMgr.ShowWindowById(WID_SKILLDESCRIBEWND, 1);
+    }
+
+    void OnMouseMove(int x, int y) override {
+      this->UIFrameWnd::OnMouseMove(x, y);
+      if (g_windowMgr.Capture() != this) {
+        this->Hover(x, y);
+      }
+    }
+
+    void OnMouseHover(int x, int y) override {
+      if (g_windowMgr.Capture() == this) {
+        return;
+      }
+      this->Hover(x, y);
+      if (this->m_hoverTalent >= 0) {
+        this->ShowNameTooltip(x, y);
+      }
+    }
+
+    void OnMouseLeave() override {
+      this->SetHover(-1, -1);
+      this->m_tipKey = -1;
+    }
+
+    int SendMsg(UIWindow* sender, int message, std::intptr_t a, std::intptr_t b, std::intptr_t c, std::intptr_t d) override {
+      if (message != UM_COMMAND) {
+        return this->UIFrameWnd::SendMsg(sender, message, a, b, c, d);
+      }
+      switch (a) {
+      case ID_CLOSE:
+        CloseTalentDescription();
+        g_windowMgr.CloseWindow(kWindowId);
+        break;
+      case ID_APPLY:
+        if (talents::PlannedPoints() > 0 && g_windowMgr.Confirm(lang::Get(kConfirm), 2, false, false, 0, "메시지", 280, 120, 0) == ID_YES &&
+            talents::ApplyPlan()) {
+          this->Refresh();
+        }
+        break;
+      case ID_RESET:
+        if (talents::DiscardPlan()) {
+          this->Refresh();
+        }
+        break;
+      }
+      return 0;
+    }
+
+    // After the points changed: the window, its two buttons, and the description if it shows a talent.
+    void Refresh() {
+      const unsigned char disabled = talents::PlannedPoints() == 0;
+      for (UIBitmapButton* button : {this->m_apply, this->m_reset}) {
+        if (button != nullptr) {
+          button->SetDisabled(disabled);
+          button->Invalidate();
+        }
+      }
+      if (UISkillDescribeWnd* describe = TalentDescription()) {
+        const int key = kDescribeBase - describe->m_skillId;
+        FillDescription(describe, key / 100, key % 100);
+      }
+      this->m_tipKey = -1;
+      this->Invalidate();
+    }
+
+  private:
+    UIBitmapButton* AddPlanButton(const char* name, int id) {
+      const std::string path = std::string("유저인터페이스\\") + name;
+      UIBitmapButton* button = new UIBitmapButton();
+      button->SetBitmap((path + ".bmp").c_str(), 0, 0);
+      button->SetBitmap((path + "_a.bmp").c_str(), 1, 0);
+      button->SetBitmap((path + "_b.bmp").c_str(), 2, 0);
+      button->SetSize(button->BitmapWidth(), button->BitmapHeight());
+      button->SetId(id);
+      this->AddChild(button);
+      return button;
+    }
+
+    bool TalentAt(int x, int y, int& tree, int& index) const {
+      for (tree = 0; tree < talents::kTreeCount; ++tree) {
+        const talents::Tree& list = talents::GetTree(tree);
+        for (index = 0; index < list.count; ++index) {
+          const int left = IconX(tree, list.talents[index]) - 2;
+          const int top = IconY(list.talents[index]) - 2;
+          if (x >= left && x < left + kIcon + 4 && y >= top && y < top + kIcon + 4) {
+            return true;
+          }
+        }
+      }
+      tree = -1;
+      index = -1;
+      return false;
+    }
+
+    void Hover(int x, int y) {
+      int tree;
+      int index;
+      this->TalentAt(x, y, tree, index);
+      this->SetHover(tree, index);
+    }
+
+    void SetHover(int tree, int index) {
+      if (this->m_hoverTree != tree || this->m_hoverTalent != index) {
+        this->m_hoverTree = tree;
+        this->m_hoverTalent = index;
+        this->Invalidate();
+      }
+    }
+
+    // True when the click was on a talent (whether or not a rank could be planned).
+    bool Learn(int x, int y) {
+      int tree;
+      int index;
+      if (!this->TalentAt(x, y, tree, index)) {
+        return false;
+      }
+      if (talents::Plan(tree, index)) {
+        this->Refresh();
+      }
+      return true;
+    }
+
+    // "Name (rank/max)" next to the cursor, as the skill window shows a skill's name. CMode::ShowTooltip rebuilds
+    // its balloon on every call and CMode::ExpireTooltip removes it 100 ms after the last one, so while the same
+    // talent stays under a resting cursor only the balloon's time is renewed.
+    void ShowNameTooltip(int x, int y) {
+      CMode* mode = g_modeMgr.currentMode;
+      if (mode == nullptr) {
+        return;
+      }
+      const int rank = talents::Rank(this->m_hoverTree, this->m_hoverTalent);
+      const int key = (this->m_hoverTree << 16) | (this->m_hoverTalent << 8) | rank;
+      if (mode->tooltip != nullptr && key == this->m_tipKey) {
+        mode->tooltipTick = timeGetTime();
+        return;
+      }
+      const talents::Talent& talent = talents::GetTree(this->m_hoverTree).talents[this->m_hoverTalent];
+      char text[160];
+      std::snprintf(text, sizeof(text), lang::Get(kTooltip), lang::Get(talent.name), rank, talent.maxRank);
+      int screenX = x - 10;
+      int screenY = y - 20;
+      this->ToScreen(screenX, screenY);
+      mode->ShowTooltip(text, screenX, screenY, 0xFFFFFF, 0, 0);
+      this->m_tipKey = key;
+    }
+
+    // A skill's icon, 24x24. An icon the client does not have is reported by the resource manager once and left
+    // out from then on.
+    void DrawIcon(const char* name, int x, int y, bool grey) {
+      static std::set<std::string> missing;
+      if (missing.find(name) != missing.end()) {
+        return;
+      }
+      char path[260];
+      g_session.ItemBitmapPath(name, path);
+      CBitmapRes* bitmap = LoadBitmap(path);
+      if (bitmap == nullptr || bitmap->image.width > kIcon || bitmap->image.height > kIcon) {
+        missing.insert(name);
+        g_log("%s: no usable icon %s, left out", kName, path);
+      } else if (grey) {
+        this->DrawAuxiliary(kGreyIcon, x, y, bitmap, 1, true);
+      } else {
+        this->DrawBitmap(x, y, bitmap, 1);
+      }
+    }
+
+    void DrawArrow(int tree, const talents::Talent& from, const talents::Talent& to, std::uint32_t color) {
+      const int fromX = IconX(tree, from);
+      const int fromY = IconY(from);
+      const int toX = IconX(tree, to);
+      const int toY = IconY(to);
+      if (from.column == to.column) {
+        const int centre = fromX + kIcon / 2;
+        const int start = fromY + kRankBottom;
+        const int head = toY - 9;
+        this->FillRegion(centre - 1, start, 2, head - start, color);
+        this->FillTriangleRegion(centre - 5, head, centre + 5, head, centre, head + 6, color);
+      } else if (toX > fromX) {
+        const int centre = fromY + kIcon / 2;
+        const int start = fromX + kIcon + 3;
+        const int head = toX - 9;
+        this->FillRegion(start, centre - 1, head - start, 2, color);
+        this->FillTriangleRegion(head, centre - 5, head, centre + 5, head + 6, centre, color);
+      } else {
+        const int centre = fromY + kIcon / 2;
+        const int head = toX + kIcon + 9;
+        this->FillRegion(head, centre - 1, fromX - 3 - head, 2, color);
+        this->FillTriangleRegion(head, centre - 5, head, centre + 5, head - 6, centre, color);
+      }
+    }
+
+    void DrawTalent(int tree, int index) {
+      const talents::Tree& list = talents::GetTree(tree);
+      const talents::Talent& talent = list.talents[index];
+      const int x = IconX(tree, talent);
+      const int y = IconY(talent);
+      const int rank = talents::Rank(tree, index);
+      const int planned = talents::Planned(tree, index);
+      const talents::Blocked blocked = talents::LearnBlocked(tree, index);
+
+      const bool hovered = this->m_hoverTree == tree && this->m_hoverTalent >= 0 &&
+                           (this->m_hoverTalent == index || list.talents[this->m_hoverTalent].prerequisite == index);
+      std::uint32_t textColor = kLocked;
+      if (blocked == talents::Blocked::No) {
+        textColor = kGreen;
+      } else if (rank > 0) {
+        textColor = rank >= talent.maxRank ? kGold : kWhite;
+      }
+
+      std::uint32_t box = 0;
+      if (hovered) {
+        box = kHighlightEdge;
+      } else if (planned > 0) {
+        box = kPlannedFill;
+      } else if (blocked == talents::Blocked::No) {
+        box = kGreen;
+      } else if (rank > 0) {
+        box = kGold;
+      }
+      if (box != 0) {
+        this->FillRegion(x - 1, y - 1, kIcon + 2, kIcon + 2, hovered ? kHighlightFill : box);
+        this->DrawRoundedOutline(x - 2, y - 2, kIcon + 4, kIcon + 4, box);
+      }
+      this->DrawIcon(talent.icon, x, y, rank == 0 && blocked != talents::Blocked::No);
+
+      char text[16];
+      std::snprintf(text, sizeof(text), "%d/%d", rank, talent.maxRank);
+      this->DrawTextAt(x + (kIcon - this->TextWidth(text, 0, 0, 12, 0, 0)) / 2, y + kRankTop, text, 0, 0, 12, textColor, 0, 0);
+      if (planned > 0) {
+        std::snprintf(text, sizeof(text), "+%d", planned);
+        this->DrawTextAt(x + kIcon + 4, y - 2, text, 0, 0, 12, kPlannedText, 0, 0);
+      }
+    }
+
+    void DrawPanel(int tree) {
+      const talents::Tree& list = talents::GetTree(tree);
+      const int x = PanelX(tree);
+      const Tint& tint = kTints[tree];
+      for (int line = 0; line < kPanelHeight; line += 2) {
+        int channel[3];
+        for (int index = 0; index < 3; ++index) {
+          channel[index] = tint.top[index] + (tint.bottom[index] - tint.top[index]) * line / (kPanelHeight - 1);
+        }
+        this->FillRegion(x, kPanelTop + line, kPanelWidth, std::min(2, kPanelHeight - line), Rgb(channel[0], channel[1], channel[2]));
+      }
+      const std::uint32_t edge = Rgb(tint.bottom[0], tint.bottom[1], tint.bottom[2]);
+      this->FillRegion(x, kPanelTop, kPanelWidth, kHeaderHeight, Rgb(tint.top[0] / 2, tint.top[1] / 2, tint.top[2] / 2));
+      this->FillRegion(x, kPanelTop + kHeaderHeight, kPanelWidth, 1, edge);
+      this->DrawRectOutline(x, kPanelTop, kPanelWidth, kPanelHeight, edge);
+
+      this->DrawIcon(list.icon, x + 5, kPanelTop + 3, false);
+      this->DrawTextAt(x + 36, kPanelTop + 9, lang::Get(list.name), 0, 0, 12, kWhite, 1, 0);
+      char text[32];
+      std::snprintf(text, sizeof(text), "%d / %d", talents::PointsIn(tree), talents::TotalPoints());
+      this->DrawTextAt(x + kPanelWidth - 8 - this->TextWidth(text, 0, 0, 12, 0, 0), kPanelTop + 9, text, 0, 0, 12, kWhite, 0, 0);
+
+      for (int index = 0; index < list.count; ++index) {
+        const int prerequisite = list.talents[index].prerequisite;
+        if (prerequisite >= 0) {
+          const bool met = talents::Rank(tree, prerequisite) >= list.talents[prerequisite].maxRank;
+          this->DrawArrow(tree, list.talents[prerequisite], list.talents[index], met ? kGold : kLocked);
+        }
+      }
+      for (int index = 0; index < list.count; ++index) {
+        this->DrawTalent(tree, index);
+      }
+    }
+
+    int m_hoverTree;
+    int m_hoverTalent;
+    int m_tipKey;
+    int m_barHeight;
+    UIBitmapButton* m_apply;
+    UIBitmapButton* m_reset;
+  };
+
+  CUIFrameWnd* CreateTalentWnd() {
+    return new TalentWnd();
+  }
+
+  CUIRegisterMgr* Registry() {
+    CUIRegisterMgr* registry = g_registerMgr();
+    if (!registry->IsRegistered(kWindowId)) {
+      registry->Register(kWindowId, CreateTalentWnd);
+      g_log("%s: window registered on first use (CUIRegisterMgr::Load did not come through the hook): its position of the last session is "
+            "not restored",
+            kName);
+    }
+    return registry;
+  }
+
+  void ToggleWindow() {
+    Registry();
+    if (g_windowMgr.LookupWindow(static_cast<WindowId>(kWindowId)) != nullptr) {
+      CloseTalentDescription();
+    }
+    if (!g_windowMgr.CloseWindow(kWindowId)) {
+      g_windowMgr.EnsureWindow(kWindowId);
+    }
+  }
+
+  void ForgetSamplePoints() {
+    talents::ForgetAll();
+    if (UIWindow* window = g_windowMgr.LookupWindow(static_cast<WindowId>(kWindowId))) {
+      static_cast<TalentWnd*>(window)->Refresh();
+    }
+    g_windowMgr.SendNotice(UIM_PUSHINTOCHATHISTORY, reinterpret_cast<std::intptr_t>(lang::Get(kForgotten)), 0x00FFFF, 0, 0, 0);
+  }
+
+  struct RegisterHook : CUIRegisterMgr {
+    void LoadDetour() {
+      if (!this->IsRegistered(kWindowId)) {
+        this->Register(kWindowId, CreateTalentWnd);
+      }
+      (this->*g_load)();
+    }
+  };
+
+  struct SessionHook : CSession {
+    int GetTalkTypeDetour(const char* text, int* talkType, std::string* parts) {
+      if (text != nullptr && g_modeMgr.GetGameMode() != nullptr && _strnicmp(text, g_command.c_str(), g_command.size()) == 0) {
+        std::string argument = text + g_command.size();
+        argument.erase(argument.find_last_not_of(' ') + 1);
+        if (argument.empty() || _stricmp(argument.c_str(), " reset") == 0) {
+          if (argument.empty()) {
+            ToggleWindow();
+          } else {
+            ForgetSamplePoints();
+          }
+          *talkType = -1;
+          return -1;
+        }
+      }
+      return (this->*g_getTalkType)(text, talkType, parts);
+    }
+  };
+
+  struct WindowMgrHook : UIWindowMgr {
+    UIWindow* EnsureWindowDetour(int id) {
+      const bool entering = id == WID_BASICINFOWND && this->basicInfoWnd == nullptr;
+      UIWindow* window = (this->*g_ensureWindow)(id);
+      if (entering && window != nullptr && g_reopen) {
+        g_reopen = false;
+        this->EnsureWindow(kWindowId);
+      }
+      return window;
+    }
+  };
+}
+
+RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
+  if (host->version < 6) {
+    host->Log("%s: needs RoPluginHost API 6 for settings, found %u", kName, host->version);
+    return false;
+  }
+  g_log = host->Log;
+  g_command = host->SettingString(kName, "Command");
+  if (g_command.size() < 2 || g_command[0] != '/') {
+    host->Log("%s: Command must start with / and name a command, found \"%s\"", kName, g_command.c_str());
+    return false;
+  }
+  const char* language = host->SettingString(kName, "Language");
+  lang::Select(std::strcmp(language, "English") == 0 ? lang::kEnglish : lang::kPortuguese);
+  g_registerMgr = reinterpret_cast<CUIRegisterMgr* (*)()>(host->Resolve("?GetInstance@?$Singleton@VCUIRegisterMgr@@@@SAPAVCUIRegisterMgr@@XZ"));
+  if (g_registerMgr == nullptr) {
+    host->Log("%s: the exe has no Singleton<CUIRegisterMgr>::GetInstance, the window cannot be registered", kName);
+    return false;
+  }
+  host->Log("%s: %s opens the talent window (window id %d), texts in %s", kName, g_command.c_str(), kWindowId, language);
+  return ro::Hook(host, &CUIRegisterMgr::Load, &RegisterHook::LoadDetour, g_load, kName) &&
+         ro::Hook(host, &CSession::GetTalkType, &SessionHook::GetTalkTypeDetour, g_getTalkType, kName) &&
+         ro::Hook(host, &UIWindowMgr::EnsureWindow, &WindowMgrHook::EnsureWindowDetour, g_ensureWindow, kName);
+}

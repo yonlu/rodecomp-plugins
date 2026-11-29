@@ -1,0 +1,21 @@
+name = "TalentTree"
+category = "Interface"
+version = "0.1.0"
+libs = ["winmm.lib"]
+description = "A talent window with three talent trees: plan ranks with a left click, then Apply or Reset them; a right click on a talent opens its description. The trees are sample data for now and nothing is sent to the server."
+
+[settings.Command]
+type = "string"
+label = "Command"
+description = "Chat command that opens and closes the talent window, starting with /. While the trees are sample data, the command followed by reset clears every point."
+default = "/talent"
+
+[settings.Language]
+type = "enum"
+label = "Language"
+description = "Language of the talent window's texts."
+values = ["Portuguese", "English"]
+default = "Portuguese"
+[settings.Language.choices]
+Portuguese = { label = "Portuguese", description = "Brazilian Portuguese." }
+English = { label = "English", description = "English." }
