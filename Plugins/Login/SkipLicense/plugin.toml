@@ -1,0 +1,4 @@
+name = "SkipLicense"
+category = "Login"
+version = "1.0.0"
+description = "Skips the licence agreement shown when the game starts and goes straight to the service selection or login window, as if Agree had been clicked."

@@ -1,0 +1,10 @@
+name = "SkipFileCheck"
+category = "Data"
+version = "1.0.0"
+description = "Accepts files read from GRF archives that differ from Gravity's own list (RagHash.dat), so custom or older GRFs do not close the game with \"The client file has been tampered with\". RagHash.dat itself must still be present."
+
+[settings.LogDifferences]
+type = "bool"
+label = "Log the differing files"
+description = "Writes the name of each archive file that differs from Gravity's list to RoPluginHost.log, once per file (at most 200 names)."
+default = true
