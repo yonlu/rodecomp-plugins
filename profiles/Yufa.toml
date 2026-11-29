@@ -1,0 +1,179 @@
+# RO Plugins settings for Projeto Yufa, mirroring Hexed/Yufa_2026-11-02.yml (WARP session of the 2025-06-04 client).
+# Import with: ro-plugins import profiles/Yufa.toml --client "<client folder>"  (or the manager's Import settings).
+
+[plugins.ClientInfo]
+enabled = true
+
+[plugins.GrfsEmbedded]
+enabled = true
+Source = "DataIni"
+
+[plugins.ReadDataFolderFirst]
+enabled = true
+
+[plugins.SkipFileCheck]
+enabled = true
+
+[plugins.ServiceFixes]
+enabled = true
+
+[plugins.SystemTweaks]
+enabled = true
+
+[plugins.LuaFiles]
+enabled = true
+
+[plugins.CustomPaths]
+enabled = true
+ItemInfo = 'SystemEN\itemInfo.lua'
+AchievementList = 'SystemEN\achievements.lub'
+MonsterSizeEffect = 'SystemEN\monster_size_effect.lub'
+TownInfo = 'SystemEN\Towninfo.lub'
+PetEvolution = 'SystemEN\PetEvolution.lub'
+Tipbox = 'SystemEN\tipbox.lub'
+CheckAttendance = 'SystemEN\CheckAttendance.lub'
+PrivateAirplane = 'SystemEN\PrivateAirplane.lub'
+MapInfo = 'SystemEN\mapInfo.lub'
+Spopup = 'SystemEN\spopup.lub'
+ChangeMaterial = 'SystemEN\ChangeMaterial.lub'
+QuestClassificationInfo = 'SystemEN\QuestClassificationInfo.lub'
+RuneDesc = 'SystemEN\Rune\desc.lub'
+RuneSetDesc = 'SystemEN\Rune\set_desc.lub'
+ItemDecom = 'SystemEN\Rune\itemDecom.lub'
+RuneInfo = 'SystemEN\Rune\info.lub'
+RuneSetInfo = 'SystemEN\Rune\set_info.lub'
+RuneSystemTable = 'SystemEN\Rune\System_table.lub'
+RuneSystemId = 'SystemEN\Rune\systemid.lub'
+RuneSetReward = 'SystemEN\Rune\set_reward.lub'
+
+[plugins.DataTweaks]
+enabled = true
+ViewIdLimit = 32000
+
+[plugins.NetworkTweaks]
+enabled = true
+Proxy = true
+
+[plugins.LoginFlow]
+enabled = true
+
+[plugins.LoginScreen]
+enabled = true
+ReplayButton = true
+DisconnectToLogin = true
+
+[plugins.CharacterDeletion]
+enabled = true
+UseEmail = true
+
+[plugins.CharacterTweaks]
+enabled = true
+ShowBGEmblem = true
+ModelCulling = true
+AllowPartyLeaderLeave = true
+SkipFriendCheck = true
+SkipGuildCheck = true
+OfficialPal = true
+
+[plugins.SlashCommands]
+enabled = true
+
+[plugins.ChatRepeat]
+enabled = true
+Mode = "Unlimited"
+
+[plugins.ChatFilters]
+enabled = true
+NoSwearFilter = true
+
+[plugins.InputLimits]
+enabled = true
+Username = false
+Password = false
+CharacterName = false
+
+[plugins.CashShop]
+enabled = true
+PreviewInShop = true
+
+[plugins.CaseInsensitiveSearch]
+enabled = true
+Storage = true
+CashShop = true
+
+[plugins.NumberFormats]
+enabled = true
+TildeForMatk = true
+BarterZenySeparators = true
+
+[plugins.KoreanNotices]
+enabled = true
+
+[plugins.UiTweaks]
+enabled = true
+CloseCutinOnEsc = true
+
+[plugins.ScreenFade]
+enabled = true
+DelayMs = 0
+
+[plugins.DisableDoram]
+enabled = true
+
+[plugins.ShortcutWindow]
+enabled = true
+
+[plugins.HideFeatures]
+enabled = true
+CashShop = false
+Roulette = false
+
+[plugins.WindowButtons]
+enabled = true
+PartyLimit = 15
+TraitButton = "Hidden"
+
+[plugins.RemovePremiumService]
+enabled = true
+
+[plugins.NpcSelectMenu]
+enabled = true
+
+[plugins.MenuButtons]
+enabled = true
+Battleground = true
+
+[plugins.GuildFlags]
+enabled = true
+
+[plugins.DisableEffects]
+enabled = true
+FrostJoke = false
+Scream = false
+RestoreSongs = true
+
+[plugins.ScreenshotQuality]
+enabled = true
+Quality = 100
+
+[plugins.SoundSettings]
+enabled = true
+Force44kHz = true
+
+[plugins.Zoom]
+enabled = true
+Distance = 1126.8
+
+[plugins.WindowFrame]
+enabled = true
+Title = "Projeto Yufa"
+
+[plugins.WindowIcon]
+enabled = true
+Icon = "projetoyufa.ico"
+
+[plugins.TextDrawHooks]
+enabled = true
+
+[plugins.SkipLicense]
+enabled = true
