@@ -10,8 +10,8 @@
 // Each tree is drawn on its background picture, a texture the game's resource manager finds in the data folder or in
 // a GRF (data/texture/talenttree/<name>.bmp, 208x388: the tree's panel under its header). A tree without one gets a
 // plain tinted panel. The sample trees' pictures are in this plugin's data folder: the plugin manager installs the DLL
-// only, so they are copied into the client's data folder or packed in a GRF by hand. The bar at the bottom is the skill window's (skill_botbar_*.bmp), the one its Apply and Reset
-// buttons were drawn for.
+// only, so they are copied into the client's data folder or packed in a GRF by hand. The bar at the bottom is the
+// skill window's (skill_botbar_*.bmp), the one its Apply and Reset buttons were drawn for.
 //
 // The window is a class of this plugin, TalentWnd, derived from CUIFrameWnd and registered with the game's
 // CUIRegisterMgr under a window id the game does not use. From then on the game treats it as one of its own:
