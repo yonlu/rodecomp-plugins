@@ -3,7 +3,8 @@
 // the button bar keep or drop the planned ranks (UINewSkillListWnd's btn_apply and btn_reset). The talent under the
 // cursor and the one it requires get the skill tree's highlight box (UINewSkillListWnd::DrawSkillTree) and the
 // talent's name as a tooltip. A right click opens the game's own skill description window (UISkillDescribeWnd) with
-// the talent's text: its two text viewers are filled here as its UM_SKILLDESCRIBE handler fills them for a skill.
+// the talent's text: its two text viewers are filled here as its UM_SKILLDESCRIBE handler fills them for a skill,
+// with each text broken between words first, since the viewers break a long line inside a word.
 // What the trees hold and how many points are spent comes from TalentData.h only (sample data for now; nothing is
 // sent to the server). It is told the character's job and answers with that job line's trees, or with none for a line
 // whose trees are not made: the window then says so instead of drawing trees. Every text is in Lang.h's languages.
@@ -82,6 +83,7 @@
 #include "Script/LuaScript.h"
 #include "UI/Buttons/UIBitmapButton.h"
 #include "UI/GameSettings/UIHotKeyWnd.h"
+#include "UI/Lists/UIScrollBar.h"
 #include "UI/Skill/UISkillDescribeWnd.h"
 #include "UI/Text/UITextViewer.h"
 #include "UI/Text/UITransBalloonText.h"
@@ -135,6 +137,8 @@ namespace {
   constexpr lang::Text kCanLearn = L10N("Clique com o botão esquerdo para aprender.", "Left-click to learn.");
   constexpr lang::Text kConfirm =
     L10N("Aplicar os pontos de talento? Isto não pode ser desfeito.", "Apply the talent points? This cannot be undone.");
+  // The game's own callers pass "메시지" here, which only a Korean client can draw.
+  constexpr lang::Text kConfirmCaption = L10N("Mensagem", "Message");
   constexpr lang::Text kForgotten = L10N("Talentos de exemplo reiniciados.", "Sample talents reset.");
 
   // Layout, in pixels of the window. The window's height adds the bottom bar's, read from its bitmap.
@@ -240,6 +244,40 @@ namespace {
     viewer->SendMsg(nullptr, UM_SETTEXT, reinterpret_cast<std::intptr_t>(text.data()), 0, 1, 1);
   }
 
+  // Adds `text` to a viewer, in `color` (a ^RRGGBB code) or the viewer's own colour, broken between words. The viewer
+  // breaks a line that is too wide where it fills up, in the middle of a word (UIWindow::WrapPixelText adds up
+  // character widths), and leaves a line it finds narrow enough whole. So the text is cut here at its spaces, each
+  // line as long as that same function still takes as one: with the width UITextViewer::AppendText gives it for a
+  // line added as AppendLine adds it. A single word wider than a line is left to the viewer.
+  void AppendText(UITextViewer* viewer, const std::string& text, const char* color = nullptr) {
+    const std::string open = color != nullptr ? color : "";
+    const std::string close = color != nullptr ? "^000000" : "";
+    const int width = viewer->geometry.width - (viewer->verticalBar->geometry.width + 2) - 4;
+    const auto fits = [&](const std::string& line) {
+      std::vector<std::string> rows;
+      viewer->WrapPixelText((g_serverLanguage->Prefix(true) + open + line + close).c_str(), rows, width);
+      return rows.size() <= 1;
+    };
+    std::string line;
+    for (std::size_t begin = 0; begin < text.size();) {
+      const std::size_t end = std::min(text.find(' ', begin), text.size());
+      const std::string word = text.substr(begin, end - begin);
+      begin = end + 1;
+      if (word.empty()) {
+        continue;
+      }
+      if (line.empty() || fits(line + " " + word)) {
+        line += line.empty() ? word : " " + word;
+      } else {
+        AppendLine(viewer, open + line + close);
+        line = word;
+      }
+    }
+    if (!line.empty()) {
+      AppendLine(viewer, open + line + close);
+    }
+  }
+
   // What UISkillDescribeWnd::SendMsg(UM_SKILLDESCRIBE) does for a skill, with a talent's text: the name and rank in
   // the two header lines, the rest below, and the window as tall as its lines.
   void FillDescription(UISkillDescribeWnd* describe, int tree, int index) {
@@ -260,33 +298,33 @@ namespace {
     describe->m_text->Clear();
     describe->m_viewer->Clear();
 
-    AppendLine(describe->m_text, lang::Get(talent.name));
+    AppendText(describe->m_text, lang::Get(talent.name));
     if (planned > 0) {
       std::snprintf(text, sizeof(text), lang::Get(kRankPlanned), rank, talent.maxRank, planned);
     } else {
       std::snprintf(text, sizeof(text), lang::Get(kRank), rank, talent.maxRank);
     }
-    AppendLine(describe->m_text, text);
+    AppendText(describe->m_text, text);
 
-    AppendLine(describe->m_viewer, lang::Get(talent.description));
+    AppendText(describe->m_viewer, lang::Get(talent.description));
     AppendLine(describe->m_viewer, " ");
     const talents::Blocked blocked = talents::LearnBlocked(tree, index);
     if (talent.row > 0) {
       std::snprintf(text, sizeof(text), lang::Get(kNeedsRow), talent.row * talents::kPointsPerRow, lang::Get(list.name));
-      AppendLine(describe->m_viewer, std::string(blocked == talents::Blocked::Row ? "^FF0000" : "^777777") + text + "^000000");
+      AppendText(describe->m_viewer, text, blocked == talents::Blocked::Row ? "^FF0000" : "^777777");
     }
     if (talent.prerequisite >= 0) {
       const talents::Talent& required = list.talents[talent.prerequisite];
       std::snprintf(text, sizeof(text), lang::Get(kNeedsTalent), lang::Get(required.name), required.maxRank);
       const bool met = talents::Rank(tree, talent.prerequisite) >= required.maxRank;
-      AppendLine(describe->m_viewer, std::string(met ? "^777777" : "^FF0000") + text + "^000000");
+      AppendText(describe->m_viewer, text, met ? "^777777" : "^FF0000");
     }
     if (blocked == talents::Blocked::MaxRank) {
-      AppendLine(describe->m_viewer, std::string("^996600") + lang::Get(kMaxRank) + "^000000");
+      AppendText(describe->m_viewer, lang::Get(kMaxRank), "^996600");
     } else if (blocked == talents::Blocked::NoPoints) {
-      AppendLine(describe->m_viewer, std::string("^FF0000") + lang::Get(kNoPoints) + "^000000");
+      AppendText(describe->m_viewer, lang::Get(kNoPoints), "^FF0000");
     } else if (blocked == talents::Blocked::No) {
-      AppendLine(describe->m_viewer, std::string("^008800") + lang::Get(kCanLearn) + "^000000");
+      AppendText(describe->m_viewer, lang::Get(kCanLearn), "^008800");
     }
 
     int height = 18 * static_cast<int>(describe->m_text->lines.size());
@@ -462,7 +500,8 @@ namespace {
         g_windowMgr.CloseWindow(kWindowId);
         break;
       case ID_APPLY:
-        if (talents::PlannedPoints() > 0 && g_windowMgr.Confirm(lang::Get(kConfirm), 2, false, false, 0, "메시지", 280, 120, 0) == ID_YES &&
+        if (talents::PlannedPoints() > 0 &&
+            g_windowMgr.Confirm(lang::Get(kConfirm), 2, false, false, 0, lang::Get(kConfirmCaption), 280, 120, 0) == ID_YES &&
             talents::ApplyPlan()) {
           this->Refresh();
         }
