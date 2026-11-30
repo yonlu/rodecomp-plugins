@@ -7,6 +7,8 @@
 // What the trees hold and how many points are spent comes from TalentData.h only (sample data for now; nothing is
 // sent to the server). Every text is in Lang.h's languages.
 //
+// Talents and trees have their own icons, 24x24 textures in the shapes Ragnarok Online gives its skill icons
+// (data/texture/talenttree/icons/<name>.bmp).
 // Each tree is drawn on its background picture, a texture the game's resource manager finds in the data folder or in
 // a GRF (data/texture/talenttree/<name>.bmp, 208x388: the tree's panel under its header). A tree without one gets a
 // plain tinted panel. The sample trees' pictures are in this plugin's data folder: the plugin manager installs the DLL
@@ -508,19 +510,19 @@ namespace {
       this->m_tipKey = key;
     }
 
-    // A skill's icon, 24x24. An icon the client does not have is reported by the resource manager once and left
-    // out from then on.
+    // An icon: a 24x24 texture, drawn as the skill window draws a skill's (transparent where it is magenta, and in
+    // the grey copy while the talent cannot be learned). One the client does not have, or a larger one, is logged
+    // once and left out from then on.
     void DrawIcon(const char* name, int x, int y, bool grey) {
       static std::set<std::string> missing;
-      if (missing.find(name) != missing.end()) {
+      if (name == nullptr || missing.find(name) != missing.end()) {
         return;
       }
-      char path[260];
-      g_session.ItemBitmapPath(name, path);
-      CBitmapRes* bitmap = LoadBitmap(path);
+      CBitmapRes* bitmap = ResourceMgr::Instance().Exists(name) ? LoadBitmap(name) : nullptr;
       if (bitmap == nullptr || bitmap->image.width > kIcon || bitmap->image.height > kIcon) {
         missing.insert(name);
-        g_log("%s: no usable icon %s, left out", kName, path);
+        g_log("%s: no usable icon texture/%s (a bitmap of at most %dx%d) in the data folder or a GRF, left out", kName, name, kIcon,
+              kIcon);
       } else if (grey) {
         this->DrawAuxiliary(kGreyIcon, x, y, bitmap, 1, true);
       } else {

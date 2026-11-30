@@ -19,7 +19,7 @@ namespace talents {
 
   struct Talent {
     lang::Text name;
-    // Resource name of a skill (SM_BASH): the talent is drawn with that skill's icon.
+    // Texture of the talent's icon (data/texture/<icon>): 24x24, transparent where it is magenta.
     const char* icon;
     lang::Text description;
     int row;
@@ -31,6 +31,7 @@ namespace talents {
 
   struct Tree {
     lang::Text name;
+    // Texture of the tree's icon, as a talent's.
     const char* icon;
     // Texture drawn behind the tree (data/texture/<background>, 208x388), or nullptr for a plain panel.
     const char* background;
