@@ -1,24 +1,20 @@
-// PLACEHOLDER DATA. Sample trees with their own icons and backgrounds, three per job line (the Swordsman's and the
-// Acolyte's so far), and the points spent in them, kept in memory only and per line: they survive closing the window
-// and changing map, and are gone when the game exits. Replace this file (the tables and the bodies of the functions)
-// with the trees and points the server sends.
+// The trees, three per job line (the Swordsman's and the Acolyte's so far), and the state the server sent for the
+// character. The trees mirror the server's talent database (db/talent_db.yml, listed in section 4 of its
+// doc/talent_system.md): same order, cells, maximum ranks and prerequisites. The texts are still samples of what a
+// talent may do.
 #include "TalentData.h"
-
-#include "Contents/Jobs/JobId.h"
 
 #include <cstddef>
 #include <cstring>
 
 // A text in Portuguese and in English.
 #define L10N(portuguese, english) {{u8##portuguese, u8##english}}
-// An icon of this sample: data/texture/talenttree/icons/<name>.bmp.
+// An icon: data/texture/talenttree/icons/<name>.bmp.
 #define ICON(name) "talenttree\\icons\\" name ".bmp"
 
 namespace talents {
   namespace {
-    constexpr int kTotalPoints = 51;
-    constexpr int kMaxTalents = 24;
-
+    // A talent's place in its array is part of its id (IdOf): a new talent goes at the end of its tree's array.
     // name, icon, description, row, column, maximum rank, prerequisite. A prerequisite is in the same column above, or
     // in the same row beside, with no talent between the two: the window draws a straight arrow.
     constexpr Talent kBlade[] = {
@@ -285,111 +281,89 @@ namespace talents {
     };
 
     template <std::size_t N>
-    constexpr Tree MakeTree(lang::Text name, const char* icon, const char* background, Tint tint, const Talent (&list)[N]) {
+    constexpr Tree MakeTree(int id, lang::Text name, const char* icon, const char* background, Tint tint, const Talent (&list)[N]) {
       static_assert(N <= kMaxTalents);
-      return {name, icon, background, tint, list, static_cast<int>(N)};
+      return {id, name, icon, background, tint, list, static_cast<int>(N)};
     }
 
-    // The trees of a job line. `key` is the line's name for ShowLine.
+    // The trees of a job line. `id` is the server's id of the line, `key` its name for Preview.
     struct Line {
+      int id;
       const char* key;
       lang::Text name;
       Tree trees[kTreeCount];
     };
 
     constexpr Line kLines[] = {
-      {"knight",
+      {1,
+       "knight",
        L10N("Cavaleiro", "Knight"),
        {
-         MakeTree(L10N("Lâmina", "Blade"), ICON("tree_blade"), "talenttree\\blade.bmp", {{104, 66, 30}, {34, 22, 14}}, kBlade),
-         MakeTree(L10N("Frenesi", "Frenzy"), ICON("tree_frenzy"), "talenttree\\frenzy.bmp", {{120, 34, 26}, {38, 12, 12}}, kFrenzy),
-         MakeTree(L10N("Guarda", "Guard"), ICON("tree_guard"), "talenttree\\guard.bmp", {{44, 76, 112}, {14, 24, 40}}, kGuard),
+         MakeTree(11, L10N("Lâmina", "Blade"), ICON("tree_blade"), "talenttree\\blade.bmp", {{104, 66, 30}, {34, 22, 14}}, kBlade),
+         MakeTree(12, L10N("Frenesi", "Frenzy"), ICON("tree_frenzy"), "talenttree\\frenzy.bmp", {{120, 34, 26}, {38, 12, 12}}, kFrenzy),
+         MakeTree(13, L10N("Guarda", "Guard"), ICON("tree_guard"), "talenttree\\guard.bmp", {{44, 76, 112}, {14, 24, 40}}, kGuard),
        }},
-      {"priest",
+      {2,
+       "priest",
        L10N("Sacerdote", "Priest"),
        {
-         MakeTree(L10N("Graça", "Grace"), ICON("tree_grace"), "talenttree\\grace.bmp", {{38, 110, 96}, {12, 36, 34}}, kGrace),
-         MakeTree(L10N("Exorcismo", "Exorcism"), ICON("tree_exorcism"), "talenttree\\exorcism.bmp", {{92, 52, 128}, {28, 14, 44}}, kExorcism),
-         MakeTree(L10N("Égide", "Aegis"), ICON("tree_aegis"), "talenttree\\aegis.bmp", {{136, 108, 44}, {42, 32, 14}}, kAegis),
+         MakeTree(21, L10N("Graça", "Grace"), ICON("tree_grace"), "talenttree\\grace.bmp", {{38, 110, 96}, {12, 36, 34}}, kGrace),
+         MakeTree(22, L10N("Exorcismo", "Exorcism"), ICON("tree_exorcism"), "talenttree\\exorcism.bmp", {{92, 52, 128}, {28, 14, 44}},
+                  kExorcism),
+         MakeTree(23, L10N("Égide", "Aegis"), ICON("tree_aegis"), "talenttree\\aegis.bmp", {{136, 108, 44}, {42, 32, 14}}, kAegis),
        }},
     };
     constexpr int kLineCount = static_cast<int>(sizeof(kLines) / sizeof(kLines[0]));
     constexpr int kNoLine = -1;
 
-    int g_applied[kLineCount][kTreeCount][kMaxTalents];
-    int g_planned[kLineCount][kTreeCount][kMaxTalents];
-    // The line of the character's job, and the one ShowLine asked for instead; kNoLine for none.
-    int g_jobLine = kNoLine;
-    int g_sampleLine = kNoLine;
+    // What the server said last: State::Unknown, NoLine, UnknownLine or Trees, and for Trees the line, its points and
+    // the rank of each of its talents.
+    State g_state = State::Unknown;
+    int g_line = kNoLine;
+    int g_earned;
+    int g_spent;
+    int g_applied[kTreeCount][kMaxTalents];
+    int g_planned[kTreeCount][kMaxTalents];
+    bool g_waiting;
+    // The line shown as a preview instead, or kNoLine.
+    int g_preview = kNoLine;
 
-    // The line a job belongs to. Mounted Knights and Crusaders have job ids of their own.
-    int LineOf(int job) {
-      switch (job) {
-      case JT_SWORDMAN:
-      case JT_KNIGHT:
-      case JT_CHICKEN:
-      case JT_CRUSADER:
-      case JT_CHICKEN2:
-      case JT_SWORDMAN_H:
-      case JT_KNIGHT_H:
-      case JT_CHICKEN_H:
-      case JT_CRUSADER_H:
-      case JT_CHICKEN2_H:
-      case JT_SWORDMAN_B:
-      case JT_KNIGHT_B:
-      case JT_CHICKEN_B:
-      case JT_CRUSADER_B:
-      case JT_CHICKEN2_B:
-        return 0;
-      case JT_ACOLYTE:
-      case JT_PRIEST:
-      case JT_ACOLYTE_H:
-      case JT_PRIEST_H:
-      case JT_ACOLYTE_B:
-      case JT_PRIEST_B:
-        return 1;
-      default:
-        return kNoLine;
-      }
+    // The server's id of a talent: its tree's id, then its place in the tree's array from 1 (1101 is the first talent
+    // of tree 11). The server's database gives every talent the id this makes.
+    constexpr int IdOf(const Tree& tree, int index) {
+      return tree.id * 100 + index + 1;
     }
 
     int Shown() {
-      return g_sampleLine != kNoLine ? g_sampleLine : g_jobLine;
+      return g_preview != kNoLine ? g_preview : g_line;
     }
 
     bool Valid(int tree, int talent) {
       return Shown() != kNoLine && tree >= 0 && tree < kTreeCount && talent >= 0 && talent < kLines[Shown()].trees[tree].count;
     }
 
-    // Applied and planned points in the rows above `row`.
+    // Spent and planned points of the character's line in the rows above `row`.
     int PointsAbove(int tree, int row) {
-      const int line = Shown();
       int points = 0;
-      for (int index = 0; index < kLines[line].trees[tree].count; ++index) {
-        if (kLines[line].trees[tree].talents[index].row < row) {
-          points += g_applied[line][tree][index] + g_planned[line][tree][index];
+      for (int index = 0; index < kLines[g_line].trees[tree].count; ++index) {
+        if (kLines[g_line].trees[tree].talents[index].row < row) {
+          points += g_applied[tree][index] + g_planned[tree][index];
         }
       }
       return points;
     }
 
-    // Sets the job's line or the sample's (`which`) and returns whether the trees shown changed. Planned ranks do not
-    // outlive the trees they were planned in.
-    bool Show(int& which, int line) {
-      const int before = Shown();
-      which = line;
-      if (Shown() == before) {
-        return false;
-      }
-      if (before != kNoLine) {
-        std::memset(g_planned[before], 0, sizeof(g_planned[before]));
-      }
-      return true;
+    void ClearState() {
+      g_line = kNoLine;
+      g_earned = 0;
+      g_spent = 0;
+      std::memset(g_applied, 0, sizeof(g_applied));
+      std::memset(g_planned, 0, sizeof(g_planned));
     }
   }
 
-  bool SetJob(int job) {
-    return Show(g_jobLine, LineOf(job));
+  State GetState() {
+    return g_preview != kNoLine ? State::Preview : g_state;
   }
 
   bool HasTrees() {
@@ -400,36 +374,94 @@ namespace talents {
     return kLines[Shown()].name;
   }
 
-  bool ShowLine(const char* key) {
-    if (_stricmp(key, "auto") == 0) {
-      Show(g_sampleLine, kNoLine);
-      return true;
+  const Tree& GetTree(int tree) {
+    return kLines[Shown()].trees[tree];
+  }
+
+  const lang::Text* NameOf(int id) {
+    for (const Line& line : kLines) {
+      for (const Tree& tree : line.trees) {
+        for (int index = 0; index < tree.count; ++index) {
+          if (IdOf(tree, index) == id) {
+            return &tree.talents[index].name;
+          }
+        }
+      }
     }
+    return nullptr;
+  }
+
+  Update SetState(int lineId, int pointsEarned, int pointsSpent, const Entry* entries, int count) {
+    const State stateBefore = g_state;
+    const int lineBefore = g_line;
+    Update update = {false, 0};
+    ClearState();
+    g_state = lineId == 0 ? State::NoLine : State::UnknownLine;
+    for (int line = 0; line < kLineCount && lineId != 0; ++line) {
+      if (kLines[line].id == lineId) {
+        g_state = State::Trees;
+        g_line = line;
+      }
+    }
+    if (g_state == State::Trees) {
+      g_earned = pointsEarned;
+      g_spent = pointsSpent;
+      for (int entry = 0; entry < count; ++entry) {
+        bool known = false;
+        for (int tree = 0; tree < kTreeCount && !known; ++tree) {
+          const Tree& list = kLines[g_line].trees[tree];
+          for (int index = 0; index < list.count && !known; ++index) {
+            if (IdOf(list, index) == entries[entry].id) {
+              g_applied[tree][index] = entries[entry].rank;
+              known = true;
+            }
+          }
+        }
+        if (!known) {
+          ++update.unknownTalents;
+        }
+      }
+    }
+    update.treesChanged = g_preview == kNoLine && (g_state != stateBefore || g_line != lineBefore);
+    return update;
+  }
+
+  bool Forget() {
+    const bool changed = g_state != State::Unknown || g_waiting;
+    ClearState();
+    g_state = State::Unknown;
+    g_waiting = false;
+    return changed;
+  }
+
+  bool Preview(const char* key) {
     for (int line = 0; line < kLineCount; ++line) {
       if (_stricmp(key, kLines[line].key) == 0) {
-        Show(g_sampleLine, line);
+        g_preview = line;
         return true;
       }
     }
     return false;
   }
 
-  const Tree& GetTree(int tree) {
-    return kLines[Shown()].trees[tree];
+  bool EndPreview() {
+    const bool shown = g_preview != kNoLine;
+    g_preview = kNoLine;
+    return shown;
   }
 
   int TotalPoints() {
-    return kTotalPoints;
+    return GetState() == State::Trees ? g_earned : 0;
   }
 
   int PointsIn(int tree) {
-    return HasTrees() ? PointsAbove(tree, kRows) : 0;
+    return GetState() == State::Trees ? PointsAbove(tree, kRows) : 0;
   }
 
   int PlannedPoints() {
     int points = 0;
-    if (HasTrees()) {
-      for (const auto& tree : g_planned[Shown()]) {
+    if (GetState() == State::Trees) {
+      for (const auto& tree : g_planned) {
         for (const int planned : tree) {
           points += planned;
         }
@@ -438,23 +470,25 @@ namespace talents {
     return points;
   }
 
+  // The server's count of the points spent, not the ranks added up here: it also covers a talent this plugin does
+  // not have.
   int PointsLeft() {
-    int spent = 0;
-    for (int tree = 0; tree < kTreeCount; ++tree) {
-      spent += PointsIn(tree);
-    }
-    return kTotalPoints - spent;
+    return GetState() == State::Trees ? g_earned - g_spent - PlannedPoints() : 0;
   }
 
   int Rank(int tree, int talent) {
-    return Valid(tree, talent) ? g_applied[Shown()][tree][talent] + g_planned[Shown()][tree][talent] : 0;
+    return GetState() == State::Trees && Valid(tree, talent) ? g_applied[tree][talent] + g_planned[tree][talent] : 0;
   }
 
   int Planned(int tree, int talent) {
-    return Valid(tree, talent) ? g_planned[Shown()][tree][talent] : 0;
+    return GetState() == State::Trees && Valid(tree, talent) ? g_planned[tree][talent] : 0;
   }
 
+  // The server's rules (section 2.2 of its document), in its order.
   Blocked LearnBlocked(int tree, int talent) {
+    if (GetState() != State::Trees) {
+      return Blocked::Preview;
+    }
     const Tree& list = GetTree(tree);
     const Talent& entry = list.talents[talent];
     if (Rank(tree, talent) >= entry.maxRank) {
@@ -473,41 +507,41 @@ namespace talents {
   }
 
   bool Plan(int tree, int talent) {
-    if (!Valid(tree, talent) || LearnBlocked(tree, talent) != Blocked::No) {
+    if (g_waiting || !Valid(tree, talent) || LearnBlocked(tree, talent) != Blocked::No) {
       return false;
     }
-    ++g_planned[Shown()][tree][talent];
+    ++g_planned[tree][talent];
     return true;
   }
 
   bool DiscardPlan() {
-    if (PlannedPoints() == 0) {
+    if (g_waiting || PlannedPoints() == 0) {
       return false;
     }
-    std::memset(g_planned[Shown()], 0, sizeof(g_planned[Shown()]));
+    std::memset(g_planned, 0, sizeof(g_planned));
     return true;
   }
 
-  bool ApplyPlan() {
-    if (PlannedPoints() == 0) {
-      return false;
-    }
-    const int line = Shown();
-    for (int tree = 0; tree < kTreeCount; ++tree) {
-      for (int index = 0; index < kMaxTalents; ++index) {
-        g_applied[line][tree][index] += g_planned[line][tree][index];
-        g_planned[line][tree][index] = 0;
+  int PlannedEntries(Entry* entries) {
+    int count = 0;
+    if (GetState() == State::Trees) {
+      for (int tree = 0; tree < kTreeCount; ++tree) {
+        const Tree& list = kLines[g_line].trees[tree];
+        for (int index = 0; index < list.count; ++index) {
+          if (g_planned[tree][index] > 0) {
+            entries[count++] = {IdOf(list, index), g_applied[tree][index] + g_planned[tree][index]};
+          }
+        }
       }
     }
-    return true;
+    return count;
   }
 
-  bool ForgetAll() {
-    if (!HasTrees() || PointsLeft() == kTotalPoints) {
-      return false;
-    }
-    std::memset(g_applied[Shown()], 0, sizeof(g_applied[Shown()]));
-    std::memset(g_planned[Shown()], 0, sizeof(g_planned[Shown()]));
-    return true;
+  bool Waiting() {
+    return g_waiting;
+  }
+
+  void SetWaiting(bool waiting) {
+    g_waiting = waiting;
   }
 }

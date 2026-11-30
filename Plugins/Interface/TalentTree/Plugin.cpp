@@ -1,19 +1,24 @@
 // A talent window: the three talent trees of the character's job line side by side in one frame window, with arrows
-// from a talent to the one it unlocks. It works like the skill window's tree. A left click plans one more rank and the Apply and Reset buttons of
-// the button bar keep or drop the planned ranks (UINewSkillListWnd's btn_apply and btn_reset). The talent under the
-// cursor and the one it requires get the skill tree's highlight box (UINewSkillListWnd::DrawSkillTree) and the
-// talent's name as a tooltip. A right click opens the game's own skill description window (UISkillDescribeWnd) with
-// the talent's text: its two text viewers are filled here as its UM_SKILLDESCRIBE handler fills them for a skill,
-// with each text broken between words first, since the viewers break a long line inside a word.
-// What the trees hold and how many points are spent comes from TalentData.h only (sample data for now; nothing is
-// sent to the server). It is told the character's job and answers with that job line's trees, or with none for a line
-// whose trees are not made: the window then says so instead of drawing trees. Every text is in Lang.h's languages.
+// from a talent to the one it unlocks. It works like the skill window's tree. A left click plans one more rank and
+// the Apply and Reset buttons of the button bar send or drop the planned ranks (UINewSkillListWnd's btn_apply and
+// btn_reset). The talent under the cursor and the one it requires get the skill tree's highlight box
+// (UINewSkillListWnd::DrawSkillTree) and the talent's name as a tooltip. A right click opens the game's own skill
+// description window (UISkillDescribeWnd) with the talent's text: its two text viewers are filled here as its
+// UM_SKILLDESCRIBE handler fills them for a skill, with each text broken between words first, since the viewers
+// break a long line inside a word.
+// What the trees hold comes from TalentData.h; the character's line, points and ranks are the server's, which
+// TalentNet.h asks for and receives (its two hooks are listed in TalentNet.cpp). The window draws them as they are
+// and redraws whenever the server sends them again, whatever the cause (Apply, a job level, a job change, a GM
+// command). Apply sends the planned ranks and both buttons stay disabled until the server answers; a refusal is told
+// in the chat window, with the talent the server names. While the server has sent nothing, says the job has no trees
+// or names a line this plugin lacks, the window says so instead of drawing trees. Every text is in Lang.h's
+// languages.
 //
 // Talents and trees have their own icons, 24x24 textures in the shapes Ragnarok Online gives its skill icons
 // (data/texture/talenttree/icons/<name>.bmp).
 // Each tree is drawn on its background picture, a texture the game's resource manager finds in the data folder or in
 // a GRF (data/texture/talenttree/<name>.bmp, 208x388: the tree's panel under its header). A tree without one gets a
-// plain tinted panel. The sample trees' pictures are in this plugin's data folder: the plugin manager installs the DLL
+// plain tinted panel. The trees' pictures are in this plugin's data folder: the plugin manager installs the DLL
 // only, so they are copied into the client's data folder or packed in a GRF by hand. The bar at the bottom is the
 // skill window's (skill_botbar_*.bmp), the one its Apply and Reset buttons were drawn for.
 //
@@ -26,12 +31,9 @@
 // - CUIRegisterMgr::Load (run once from InitializeManagers): registers the window first, so Load also reads its saved
 //   position. If that hook never ran, the command registers it on first use.
 // - CSession::GetTalkType: the Command setting toggles the window while in game and reports talk type -1 with offset
-//   -1, which the chat window passes on without doing anything (as GrfSlashCommand does). While the data is a sample,
-//   the command followed by "reset" forgets the points of the trees shown, followed by "knight" or "priest" shows that
-//   line's trees whatever the character's job, and followed by "auto" shows the job's own again.
-// - CSession::SetJob (every change of CSession::m_job goes through it: choosing a character, a job change): tells the
-//   job to TalentData.h, and an open window draws the new line's trees. The window also tells the job when it is
-//   created, for a character whose job was set before this plugin's hook was there.
+//   -1, which the chat window passes on without doing anything (as GrfSlashCommand does). Followed by "knight" or
+//   "priest" it shows that line's trees as a preview, whatever the character's job: no rank, no point, nothing to
+//   plan, and the title and the bottom bar say it is one. The preview ends when the window closes.
 // - UIWindowMgr::EnsureWindow: a map change deletes every window (UIWindowMgr::ClearMapWindows) and the game only
 //   reopens a fixed list of its own. When the talent window was open at that moment, it is reopened right after the
 //   game recreates WID_BASICINFOWND, where the game reopens the others.
@@ -67,6 +69,7 @@
 #include "Lang.h"
 #include "MenuButtonsApi.h"
 #include "TalentData.h"
+#include "TalentNet.h"
 
 #include "Client/Input/InputCharset.h"
 #include "Client/Input/Language.h"
@@ -121,14 +124,26 @@ namespace {
   constexpr const char* kMenuBitmap = "talenttree\\menu.bmp";
   constexpr const char* kMenuPressedBitmap = "talenttree\\menu_press.bmp";
   constexpr lang::Text kTitleOfLine = L10N("%s - %s", "%s - %s");
-  constexpr lang::Text kNoTrees = L10N("Os talentos desta classe ainda não foram feitos.", "This class has no talents yet.");
-  // PLACEHOLDER: the sample command's lines, TalentData.cpp's kLines.
-  constexpr lang::Text kNoTreesSample =
-    L10N("Exemplo: %s knight e %s priest mostram os de outra classe.", "Sample: %s knight and %s priest show another class's.");
+  constexpr lang::Text kTitleOfPreview = L10N("%s - %s (prévia)", "%s - %s (preview)");
+  // Why no tree is drawn, by talents::State.
+  constexpr lang::Text kNoState =
+    L10N("O servidor não enviou os talentos deste personagem.", "The server has sent no talents for this character.");
+  constexpr lang::Text kNoLine = L10N("Esta classe não tem talentos.", "This class has no talents.");
+  constexpr lang::Text kUnknownLine =
+    L10N("Este jogo não tem as árvores de talentos desta classe.", "This game has no talent trees for this class.");
+  // The preview's lines, TalentData.cpp's kLines.
+  constexpr lang::Text kPreviewHint =
+    L10N("Para ver as árvores de uma classe: %s knight ou %s priest.", "To look at a class's trees: %s knight or %s priest.");
+  constexpr lang::Text kPreviewBar =
+    L10N("Prévia: estes não são os talentos do seu personagem.", "Preview: these are not your character's talents.");
   constexpr lang::Text kPoints = L10N("Pontos de talento: %d", "Talent points: %d");
   constexpr lang::Text kPointsPlanned = L10N("(%d a aplicar)", "(%d to apply)");
+  constexpr lang::Text kWaiting = L10N("(aguardando o servidor)", "(waiting for the server)");
   constexpr lang::Text kTooltip = L10N("%s (%d/%d)", "%s (%d/%d)");
   constexpr lang::Text kRank = L10N("Nível: %d / %d", "Rank: %d / %d");
+  // In a preview, which has no rank to show.
+  constexpr lang::Text kTooltipOfPreview = L10N("%s (máx. %d)", "%s (max. %d)");
+  constexpr lang::Text kRankOfPreview = L10N("Nível máximo: %d", "Maximum rank: %d");
   constexpr lang::Text kRankPlanned = L10N("Nível: %d / %d  ^0000FF(+%d a aplicar)^000000", "Rank: %d / %d  ^0000FF(+%d to apply)^000000");
   constexpr lang::Text kNeedsRow = L10N("Requer %d pontos em %s.", "Requires %d points in %s.");
   constexpr lang::Text kNeedsTalent = L10N("Requer %s no nível %d.", "Requires %s at rank %d.");
@@ -139,7 +154,27 @@ namespace {
     L10N("Aplicar os pontos de talento? Isto não pode ser desfeito.", "Apply the talent points? This cannot be undone.");
   // The game's own callers pass "메시지" here, which only a Korean client can draw.
   constexpr lang::Text kConfirmCaption = L10N("Mensagem", "Message");
-  constexpr lang::Text kForgotten = L10N("Talentos de exemplo reiniciados.", "Sample talents reset.");
+  // A refused Apply, in the chat window: kRefused with one of kRefusals, by the server's result (section 3.4 of its
+  // doc/talent_system.md). A text with %s names the talent the server named.
+  constexpr lang::Text kRefused = L10N("Talentos não aplicados: %s", "Talents not applied: %s");
+  constexpr lang::Text kRefusals[] = {
+    L10N("motivo %d.", "reason %d."),
+    L10N("o sistema de talentos está desligado neste servidor.", "the talent system is switched off on this server."),
+    L10N("sua classe não tem talentos.", "your class has no talents."),
+    L10N("o servidor não entendeu o pedido.", "the server could not read the request."),
+    L10N("o servidor não conhece o talento %s.", "the server does not know the talent %s."),
+    L10N("%s foi enviado duas vezes.", "%s was sent twice."),
+    L10N("%s é de outra classe.", "%s belongs to another class."),
+    L10N("%s já está nesse nível ou acima.", "%s is already at that rank or above."),
+    L10N("%s não chega a esse nível.", "%s does not go up to that rank."),
+    L10N("%s requer mais pontos nas linhas acima.", "%s needs more points in the rows above it."),
+    L10N("o talento que %s requer não está no nível máximo.", "the talent %s requires is not at its maximum rank."),
+    L10N("pontos de talento insuficientes.", "not enough talent points."),
+    L10N("o servidor ainda não carregou seus talentos, tente de novo em instantes.",
+         "the server has not loaded your talents yet, try again shortly."),
+  };
+  constexpr int kRefusalCount = static_cast<int>(sizeof(kRefusals) / sizeof(kRefusals[0]));
+  constexpr lang::Text kUnnamedTalent = L10N("talento %d", "talent %d");
 
   // Layout, in pixels of the window. The window's height adds the bottom bar's, read from its bitmap.
   constexpr int kTitleHeight = 17;
@@ -210,7 +245,6 @@ namespace {
 
   void (CUIRegisterMgr::*g_load)();
   int (CSession::*g_getTalkType)(const char*, int*, std::string*);
-  void (CSession::*g_setJob)(int);
   UIWindow* (UIWindowMgr::*g_ensureWindow)(int);
   void (CSession::*g_loadLuaDataFiles)();
   int (CSession::*g_hotkeyCount)(int) const;
@@ -299,7 +333,9 @@ namespace {
     describe->m_viewer->Clear();
 
     AppendText(describe->m_text, lang::Get(talent.name));
-    if (planned > 0) {
+    if (talents::GetState() == talents::State::Preview) {
+      std::snprintf(text, sizeof(text), lang::Get(kRankOfPreview), talent.maxRank);
+    } else if (planned > 0) {
       std::snprintf(text, sizeof(text), lang::Get(kRankPlanned), rank, talent.maxRank, planned);
     } else {
       std::snprintf(text, sizeof(text), lang::Get(kRank), rank, talent.maxRank);
@@ -316,7 +352,7 @@ namespace {
     if (talent.prerequisite >= 0) {
       const talents::Talent& required = list.talents[talent.prerequisite];
       std::snprintf(text, sizeof(text), lang::Get(kNeedsTalent), lang::Get(required.name), required.maxRank);
-      const bool met = talents::Rank(tree, talent.prerequisite) >= required.maxRank;
+      const bool met = blocked == talents::Blocked::Preview || talents::Rank(tree, talent.prerequisite) >= required.maxRank;
       AppendText(describe->m_viewer, text, met ? "^777777" : "^FF0000");
     }
     if (blocked == talents::Blocked::MaxRank) {
@@ -352,6 +388,11 @@ namespace {
   public:
     TalentWnd() : m_hoverTree(-1), m_hoverTalent(-1), m_tipKey(-1), m_barHeight(kDefaultBarHeight), m_apply(nullptr), m_reset(nullptr) {}
 
+    // A preview lasts as long as the window that shows it: the next one opened shows the character's talents.
+    ~TalentWnd() override {
+      talents::EndPreview();
+    }
+
     // Called by CUIRegisterMgr::Create right after the constructor and SetId.
     void Initialize() override {
       // The names are rodecomp's; what Create and ~CUIFrameWnd do with the two flags is restore and remember the
@@ -362,7 +403,6 @@ namespace {
       if (const CBitmapRes* bar = LoadBitmap(kBarMiddle)) {
         this->m_barHeight = bar->image.height;
       }
-      talents::SetJob(g_session.m_job);
       const int height = kContentBottom + this->m_barHeight;
       this->Resize(kWidth, height);
       this->Move(std::max(0, (g_renderer->viewport.width - kWidth) / 2), std::max(0, (g_renderer->viewport.height - height) / 2));
@@ -397,16 +437,21 @@ namespace {
       this->FillRegion(0, kTitleHeight, 1, bodyHeight, kFrame);
       this->FillRegion(kWidth - 1, kTitleHeight, 1, bodyHeight, kFrame);
       char text[160];
+      const talents::State state = talents::GetState();
       if (!talents::HasTrees()) {
         this->DrawTitleBar(true, lang::Get(kTitle), 0);
         const int middle = kTitleHeight + bodyHeight / 2;
-        this->DrawCentred(middle - 18, lang::Get(kNoTrees));
-        std::snprintf(text, sizeof(text), lang::Get(kNoTreesSample), g_command.c_str(), g_command.c_str());
+        this->DrawCentred(middle - 18, lang::Get(state == talents::State::NoLine        ? kNoLine
+                                                 : state == talents::State::UnknownLine ? kUnknownLine
+                                                                                        : kNoState));
+        std::snprintf(text, sizeof(text), lang::Get(kPreviewHint), g_command.c_str(), g_command.c_str());
         this->DrawCentred(middle + 6, text);
         this->DrawBar();
         return;
       }
-      std::snprintf(text, sizeof(text), lang::Get(kTitleOfLine), lang::Get(kTitle), lang::Get(talents::LineName()));
+      const bool preview = state == talents::State::Preview;
+      std::snprintf(text, sizeof(text), lang::Get(preview ? kTitleOfPreview : kTitleOfLine), lang::Get(kTitle),
+                    lang::Get(talents::LineName()));
       this->DrawTitleBar(true, text, 0);
       for (int tree = 0; tree < talents::kTreeCount; ++tree) {
         this->DrawPanel(tree);
@@ -414,11 +459,20 @@ namespace {
 
       this->DrawBar();
       const int textY = this->geometry.height - this->m_barHeight + (this->m_barHeight - 12) / 2;
+      if (preview) {
+        this->DrawTextAt(10, textY, lang::Get(kPreviewBar), 0, 0, 12, kBarText, 0, 0);
+        return;
+      }
       std::snprintf(text, sizeof(text), lang::Get(kPoints), talents::PointsLeft());
       this->DrawTextAt(10, textY, text, 0, 0, 12, kBarText, 0, 0);
-      if (const int planned = talents::PlannedPoints()) {
+      const int planned = talents::PlannedPoints();
+      if (planned > 0 || talents::Waiting()) {
         const int x = 10 + this->TextWidth(text, 0, 0, 12, 0, 0) + 8;
-        std::snprintf(text, sizeof(text), lang::Get(kPointsPlanned), planned);
+        if (talents::Waiting()) {
+          std::snprintf(text, sizeof(text), "%s", lang::Get(kWaiting));
+        } else {
+          std::snprintf(text, sizeof(text), lang::Get(kPointsPlanned), planned);
+        }
         this->DrawTextAt(x, textY, text, 0, 0, 12, kBarPlanned, 0, 0);
       }
     }
@@ -500,9 +554,10 @@ namespace {
         g_windowMgr.CloseWindow(kWindowId);
         break;
       case ID_APPLY:
-        if (talents::PlannedPoints() > 0 &&
+        // The plan may be gone when the player answers: a state from the server drops it.
+        if (talents::PlannedPoints() > 0 && !talents::Waiting() &&
             g_windowMgr.Confirm(lang::Get(kConfirm), 2, false, false, 0, lang::Get(kConfirmCaption), 280, 120, 0) == ID_YES &&
-            talents::ApplyPlan()) {
+            net::Apply()) {
           this->Refresh();
         }
         break;
@@ -515,9 +570,10 @@ namespace {
       return 0;
     }
 
-    // After the points changed: the window, its two buttons, and the description if it shows a talent.
+    // After the points changed: the window, its two buttons (for a plan the server is not answering yet), and the
+    // description if it shows a talent.
     void Refresh() {
-      const unsigned char disabled = talents::PlannedPoints() == 0;
+      const unsigned char disabled = talents::PlannedPoints() == 0 || talents::Waiting();
       for (UIBitmapButton* button : {this->m_apply, this->m_reset}) {
         if (button != nullptr) {
           button->SetDisabled(disabled);
@@ -617,7 +673,11 @@ namespace {
       }
       const talents::Talent& talent = talents::GetTree(this->m_hoverTree).talents[this->m_hoverTalent];
       char text[160];
-      std::snprintf(text, sizeof(text), lang::Get(kTooltip), lang::Get(talent.name), rank, talent.maxRank);
+      if (talents::GetState() == talents::State::Preview) {
+        std::snprintf(text, sizeof(text), lang::Get(kTooltipOfPreview), lang::Get(talent.name), talent.maxRank);
+      } else {
+        std::snprintf(text, sizeof(text), lang::Get(kTooltip), lang::Get(talent.name), rank, talent.maxRank);
+      }
       int screenX = x - 10;
       int screenY = y - 20;
       this->ToScreen(screenX, screenY);
@@ -682,7 +742,9 @@ namespace {
       const bool hovered = this->m_hoverTree == tree && this->m_hoverTalent >= 0 &&
                            (this->m_hoverTalent == index || list.talents[this->m_hoverTalent].prerequisite == index);
       std::uint32_t textColor = kLockedText;
-      if (blocked == talents::Blocked::No) {
+      if (blocked == talents::Blocked::Preview) {
+        textColor = kWhite;
+      } else if (blocked == talents::Blocked::No) {
         textColor = kGreen;
       } else if (rank > 0) {
         textColor = rank >= talent.maxRank ? kGold : kWhite;
@@ -702,10 +764,15 @@ namespace {
         this->FillRegion(x - 1, y - 1, kIcon + 2, kIcon + 2, hovered ? kHighlightFill : box);
         this->DrawRoundedOutline(x - 2, y - 2, kIcon + 4, kIcon + 4, box);
       }
-      this->DrawIcon(talent.icon, x, y, rank == 0 && blocked != talents::Blocked::No);
+      this->DrawIcon(talent.icon, x, y, rank == 0 && blocked != talents::Blocked::No && blocked != talents::Blocked::Preview);
 
+      // A preview has no rank to show, only how many a talent has.
       char text[16];
-      std::snprintf(text, sizeof(text), "%d/%d", rank, talent.maxRank);
+      if (blocked == talents::Blocked::Preview) {
+        std::snprintf(text, sizeof(text), "%d", talent.maxRank);
+      } else {
+        std::snprintf(text, sizeof(text), "%d/%d", rank, talent.maxRank);
+      }
       this->DrawShadowedText(x + (kIcon - this->TextWidth(text, 0, 0, 12, 0, 0)) / 2, y + kRankTop, text, 0, textColor, kShadow, 0, 12, 0);
       if (planned > 0) {
         std::snprintf(text, sizeof(text), "+%d", planned);
@@ -772,14 +839,17 @@ namespace {
 
       this->DrawIcon(list.icon, x + 5, kPanelTop + 3, false);
       this->DrawTextAt(x + 36, kPanelTop + 9, lang::Get(list.name), 0, 0, 12, kWhite, 1, 0);
-      char text[32];
-      std::snprintf(text, sizeof(text), "%d / %d", talents::PointsIn(tree), talents::TotalPoints());
-      this->DrawTextAt(x + kPanelWidth - 8 - this->TextWidth(text, 0, 0, 12, 0, 0), kPanelTop + 9, text, 0, 0, 12, kWhite, 0, 0);
+      if (talents::GetState() == talents::State::Trees) {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%d / %d", talents::PointsIn(tree), talents::TotalPoints());
+        this->DrawTextAt(x + kPanelWidth - 8 - this->TextWidth(text, 0, 0, 12, 0, 0), kPanelTop + 9, text, 0, 0, 12, kWhite, 0, 0);
+      }
 
       for (int index = 0; index < list.count; ++index) {
         const int prerequisite = list.talents[index].prerequisite;
         if (prerequisite >= 0) {
-          const bool met = talents::Rank(tree, prerequisite) >= list.talents[prerequisite].maxRank;
+          const bool met = talents::GetState() == talents::State::Preview ||
+                           talents::Rank(tree, prerequisite) >= list.talents[prerequisite].maxRank;
           this->DrawArrow(tree, list.talents[prerequisite], list.talents[index], met ? kGold : kLocked);
         }
       }
@@ -828,8 +898,8 @@ namespace {
     }
   }
 
-  // After the sample command chose a line: its trees, in the window, opened if it was not.
-  void ShowSampleTrees() {
+  // After the command chose a line to preview: its trees, in the window, opened if it was not.
+  void ShowPreview() {
     Registry();
     if (g_windowMgr.LookupWindow(static_cast<WindowId>(kWindowId)) != nullptr) {
       TreesChanged();
@@ -838,17 +908,38 @@ namespace {
     }
   }
 
-  void ForgetSamplePoints() {
-    talents::ForgetAll();
+  // TalentNet.h's listener: the open window follows the server's state.
+  void StateChanged(bool trees) {
     if (UIWindow* window = g_windowMgr.LookupWindow(static_cast<WindowId>(kWindowId))) {
-      static_cast<TalentWnd*>(window)->Refresh();
+      if (trees) {
+        static_cast<TalentWnd*>(window)->TreesChanged();
+      } else {
+        static_cast<TalentWnd*>(window)->Refresh();
+      }
     }
-    g_windowMgr.SendNotice(UIM_PUSHINTOCHATHISTORY, reinterpret_cast<std::intptr_t>(lang::Get(kForgotten)), 0x00FFFF, 0, 0, 0);
   }
 
-  // What follows the command, without the spaces at its end: nothing toggles the window. PLACEHOLDER: "reset" forgets
-  // the sample points, and the name of a line or "auto" chooses the trees shown. False for anything else, which is
-  // then the game's to answer.
+  // TalentNet.h's listener: a line in the chat window says what the server refused.
+  void ApplyRefused(int result, int talentId) {
+    char name[96];
+    if (const lang::Text* known = talents::NameOf(talentId)) {
+      std::snprintf(name, sizeof(name), "%s", lang::Get(*known));
+    } else {
+      std::snprintf(name, sizeof(name), lang::Get(kUnnamedTalent), talentId);
+    }
+    char reason[192];
+    if (result > 0 && result < kRefusalCount) {
+      std::snprintf(reason, sizeof(reason), lang::Get(kRefusals[result]), name);
+    } else {
+      std::snprintf(reason, sizeof(reason), lang::Get(kRefusals[0]), result);
+    }
+    char text[256];
+    std::snprintf(text, sizeof(text), lang::Get(kRefused), reason);
+    g_windowMgr.SendNotice(UIM_PUSHINTOCHATHISTORY, reinterpret_cast<std::intptr_t>(text), 0x0000FF, 0, 0, 0);
+  }
+
+  // What follows the command, without the spaces at its end: nothing toggles the window, the name of a line shows
+  // its trees as a preview. False for anything else, which is then the game's to answer.
   bool RunCommand(const std::string& argument) {
     if (argument.empty()) {
       ToggleWindow();
@@ -857,13 +948,8 @@ namespace {
     if (argument[0] != ' ') {
       return false;
     }
-    const char* word = argument.c_str() + argument.find_first_not_of(' ');
-    if (_stricmp(word, "reset") == 0) {
-      ForgetSamplePoints();
-      return true;
-    }
-    if (talents::ShowLine(word)) {
-      ShowSampleTrees();
+    if (talents::Preview(argument.c_str() + argument.find_first_not_of(' '))) {
+      ShowPreview();
       return true;
     }
     return false;
@@ -1093,15 +1179,6 @@ end
     }
   };
 
-  struct JobHook : CSession {
-    void SetJobDetour(int job) {
-      (this->*g_setJob)(job);
-      if (talents::SetJob(job)) {
-        TreesChanged();
-      }
-    }
-  };
-
   struct WindowMgrHook : UIWindowMgr {
     UIWindow* EnsureWindowDetour(int id) {
       const bool entering = id == WID_BASICINFOWND && this->basicInfoWnd == nullptr;
@@ -1144,12 +1221,12 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
             defaultKey[0] != '\0' ? defaultKey : "none", language);
   if (!ro::Hook(host, &CUIRegisterMgr::Load, &RegisterHook::LoadDetour, g_load, kName) ||
       !ro::Hook(host, &CSession::GetTalkType, &SessionHook::GetTalkTypeDetour, g_getTalkType, kName) ||
-      !ro::Hook(host, &CSession::SetJob, &JobHook::SetJobDetour, g_setJob, kName) ||
       !ro::Hook(host, &UIWindowMgr::EnsureWindow, &WindowMgrHook::EnsureWindowDetour, g_ensureWindow, kName) ||
       !ro::Hook(host, &CSession::LoadLuaDataFiles, &LuaHook::LoadLuaDataFilesDetour, g_loadLuaDataFiles, kName) ||
       !ro::Hook(host, &CSession::HotkeyCount, &LuaHook::HotkeyCountDetour, g_hotkeyCount, kName) ||
       !ro::Hook(host, &CSession::HotkeyIndex, &LuaHook::HotkeyIndexDetour, g_hotkeyIndex, kName) ||
-      !ro::Hook(host, &UIWindowMgr::ProcessShortcutKey, &KeyHook::ProcessShortcutKeyDetour, g_processShortcutKey, kName)) {
+      !ro::Hook(host, &UIWindowMgr::ProcessShortcutKey, &KeyHook::ProcessShortcutKeyDetour, g_processShortcutKey, kName) ||
+      !net::Install(host, {&StateChanged, &ApplyRefused})) {
     return false;
   }
   if (!host->SettingBool(kName, "MenuButton")) {

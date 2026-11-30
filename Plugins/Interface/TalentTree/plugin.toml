@@ -1,8 +1,8 @@
 name = "TalentTree"
 category = "Interface"
-version = "0.3.1"
+version = "0.4.0"
 libs = ["winmm.lib"]
-description = "A talent window with the three talent trees of the character's class: plan ranks with a left click, then Apply or Reset them; a right click on a talent opens its description. It opens with a key of its own, a button in the menu below the HP/SP bars or a chat command. The trees are sample data for now, made for the Swordsman and Acolyte classes, and nothing is sent to the server."
+description = "A talent window with the three talent trees of the character's class, as the server holds them: plan ranks with a left click, then Apply sends them to the server and Reset drops them; a right click on a talent opens its description. It opens with a key of its own, a button in the menu below the HP/SP bars or a chat command. Turn it on only for a server with Projeto Yufa's talent system: it asks the server for the talents every time a map loads, and a server that does not know that request disconnects the player."
 
 [dependencies]
 MenuButtons = "^1.2.0"
@@ -10,7 +10,7 @@ MenuButtons = "^1.2.0"
 [settings.Command]
 type = "string"
 label = "Command"
-description = "Chat command that opens and closes the talent window, starting with /. While the trees are sample data, the command followed by reset clears the points of the trees shown, followed by knight or priest shows that class's trees, and followed by auto shows your own class's again."
+description = "Chat command that opens and closes the talent window, starting with /. Followed by knight or priest, it shows that class's trees as a preview, without ranks or points, until the window is closed."
 default = "/talent"
 
 [settings.DefaultKey]
