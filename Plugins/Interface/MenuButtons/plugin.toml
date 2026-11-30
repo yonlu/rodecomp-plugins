@@ -1,7 +1,7 @@
 name = "MenuButtons"
 category = "Interface"
-version = "1.1.0"
-description = "Shows the Battleground button, hides chosen buttons of the menu below the HP/SP bars and adds buttons of your own."
+version = "1.2.0"
+description = "Shows the Battleground button, hides chosen buttons of the menu below the HP/SP bars and adds buttons of your own. Other plugins add their buttons to the menu through it."
 
 [settings.Battleground]
 type = "bool"

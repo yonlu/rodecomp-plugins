@@ -12,14 +12,21 @@
 // - Custom: each iconName=behavesLike entry adds a UIBitmapButton with bt_<iconName>.bmp / bt_<iconName>_press.bmp and
 //   the id kCustomBase + index; the UIMenuIconWnd::SendMsg detour turns UM_COMMAND for that id into the behavesLike
 //   button's id. (The stock icon class only adds the hover tooltip, so custom buttons have none.)
+// - MenuButtons_Add (MenuButtonsApi.h): each button a dependent plugin registered is added after those, a
+//   PluginButton with the id kPluginBase + index. The UIMenuIconWnd::SendMsg detour calls the plugin for UM_COMMAND
+//   with that id, when the replay does not block the event (as the original does for its own buttons).
 // The remaining buttons are then laid out again in the client's order, five per row as OnCreate does, and the window
 // grows a row for every five buttons past twenty.
+// The two hooks are installed when something first needs them: a setting, or a dependent's first button.
 #include "RoPlugin.h"
+
+#include "MenuButtonsApi.h"
 
 #include "Client/Replay/Replay.h"
 #include "Contents/EntryQueue/EntryQueueMgr.h"
 #include "Network/Connection/Connection.h"
 #include "Network/Packets/PacketId.h"
+#include "Resource/ResourceMgr.h"
 #include "UI/Buttons/UIBitmapButton.h"
 #include "UI/Menu/UIMenuIconWnd.h"
 #include "UI/Window/UIEnums.h"
@@ -34,6 +41,8 @@
 namespace {
   constexpr const char* kName = "MenuButtons";
   constexpr int kCustomBase = 0x7100;
+  constexpr int kPluginBase = 0x7200;
+  constexpr std::size_t kMaxPluginButtons = 16;
 
   struct Button {
     const char* name;
@@ -71,9 +80,20 @@ namespace {
     int target;
   };
 
+  // A button of a dependent plugin (MenuButtons_Add).
+  struct PluginEntry {
+    std::string bitmap;
+    std::string pressedBitmap;
+    void (*onClick)();
+    const char* (*tooltip)();
+    bool missing;
+  };
+
+  const RoHostApi* g_host;
   bool g_battle;
   std::vector<int> g_hidden;
   std::vector<Custom> g_custom;
+  std::vector<PluginEntry> g_plugin;
 
   bool Hidden(int id) {
     for (int hidden : g_hidden) {
@@ -104,6 +124,45 @@ namespace {
     button->SetBitmap(FormatOwnedString("유저인터페이스\\menu_icon\\bt_%s_press.bmp", icon).c_str(), 2, 0);
     button->SetSize(button->BitmapWidth(), button->BitmapHeight());
     button->SetId(id);
+    button->Enable(0);
+    return button;
+  }
+
+  // A dependent's button: it asks its plugin for the tooltip whenever the cursor rests on it, as the stock icons
+  // look theirs up in UIMenuIcon::OnMouseMove, so the text follows a key the player changed.
+  class PluginButton : public UIBitmapButton {
+  public:
+    explicit PluginButton(const char* (*tooltip)()) : m_ask(tooltip) {}
+
+    void OnMouseHover(int x, int y) override {
+      const char* text = this->m_ask != nullptr ? this->m_ask() : nullptr;
+      this->SetTooltip(text != nullptr ? text : "");
+      this->UIBitmapButton::OnMouseHover(x, y);
+    }
+
+  private:
+    const char* (*m_ask)();
+  };
+
+  // The button of g_plugin[index], or nullptr (logged once) when the client lacks one of its textures.
+  UIBitmapButton* NewPluginButton(std::size_t index) {
+    PluginEntry& entry = g_plugin[index];
+    if (entry.missing) {
+      return nullptr;
+    }
+    for (const std::string* name : {&entry.bitmap, &entry.pressedBitmap}) {
+      if (!ResourceMgr::Instance().Exists(name->c_str())) {
+        entry.missing = true;
+        g_host->Log("%s: no texture/%s in the data folder or a GRF, that plugin's button is left out", kName, name->c_str());
+        return nullptr;
+      }
+    }
+    PluginButton* button = new PluginButton(entry.tooltip);
+    button->SetBitmap(entry.bitmap.c_str(), 0, 0);
+    button->SetBitmap(entry.bitmap.c_str(), 1, 0);
+    button->SetBitmap(entry.pressedBitmap.c_str(), 2, 0);
+    button->SetSize(button->BitmapWidth(), button->BitmapHeight());
+    button->SetId(kPluginBase + static_cast<int>(index));
     button->Enable(0);
     return button;
   }
@@ -153,6 +212,12 @@ namespace {
         this->AddChild(button);
         this->menuButtons[kCustomBase + static_cast<int>(index)] = button;
       }
+      for (std::size_t index = 0; index < g_plugin.size(); ++index) {
+        if (UIBitmapButton* button = NewPluginButton(index)) {
+          this->AddChild(button);
+          this->menuButtons[kPluginBase + static_cast<int>(index)] = button;
+        }
+      }
 
       int position = 0;
       for (const Button& stock : kButtons) {
@@ -170,6 +235,12 @@ namespace {
       for (std::size_t index = 0; index < g_custom.size(); ++index) {
         Place(this->menuButtons[kCustomBase + static_cast<int>(index)], position++);
       }
+      for (std::size_t index = 0; index < g_plugin.size(); ++index) {
+        auto found = this->menuButtons.find(kPluginBase + static_cast<int>(index));
+        if (found != this->menuButtons.end()) {
+          Place(found->second, position++);
+        }
+      }
       const int rows = (position + 4) / 5;
       this->Resize(220, rows > 4 ? 33 + rows * 41 : 197);
       this->Invalidate();
@@ -178,6 +249,10 @@ namespace {
     int SendMsgDetour(UIWindow* sender, int message, std::intptr_t a, std::intptr_t b, std::intptr_t c, std::intptr_t d) {
       if (message == UM_COMMAND && a >= kCustomBase && a < kCustomBase + static_cast<int>(g_custom.size())) {
         a = g_custom[a - kCustomBase].target;
+      }
+      if (message == UM_COMMAND && a >= kPluginBase && a < kPluginBase + static_cast<int>(g_plugin.size()) &&
+          !Replay::Instance().AllowsEvent(static_cast<int>(a))) {
+        g_plugin[a - kPluginBase].onClick();
       }
       if (g_battle && message == UM_COMMAND && a == MENUICON_BATTLE && !Replay::Instance().AllowsEvent(static_cast<int>(a)) &&
           g_entryQueueMgr != nullptr) {
@@ -189,6 +264,33 @@ namespace {
       return (this->*g_sendMsg)(sender, message, a, b, c, d);
     }
   };
+
+  // The hooks a feature needs, each installed once: OnCreate for anything that changes the grid, SendMsg for a
+  // button the game has no case for.
+  bool InstallHooks(bool sendMsg) {
+    if (g_onCreate == nullptr &&
+        !ro::HookVirtual(g_host, "?OnCreate@UIMenuIconWnd@@UAEXHH@Z", &MenuHook::OnCreateDetour, g_onCreate, kName)) {
+      return false;
+    }
+    return !sendMsg || g_sendMsg != nullptr ||
+           ro::HookVirtual(g_host, "?SendMsg@UIMenuIconWnd@@UAEHPAVUIWindow@@HHHHH@Z", &MenuHook::SendMsgDetour, g_sendMsg, kName);
+  }
+}
+
+MENUBUTTONS_API bool MenuButtons_Add(const char* bitmap, const char* pressedBitmap, void (*onClick)(), const char* (*tooltip)()) {
+  if (g_host == nullptr || bitmap == nullptr || pressedBitmap == nullptr || onClick == nullptr) {
+    return false;
+  }
+  if (g_plugin.size() >= kMaxPluginButtons) {
+    g_host->Log("%s: no room for the button %s, %u plugin buttons are registered", kName, bitmap, static_cast<unsigned>(g_plugin.size()));
+    return false;
+  }
+  if (!InstallHooks(true)) {
+    return false;
+  }
+  g_plugin.push_back({bitmap, pressedBitmap, onClick, tooltip, false});
+  g_host->Log("%s: a plugin's button added (texture/%s)", kName, bitmap);
+  return true;
 }
 
 RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
@@ -196,6 +298,7 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     host->Log("%s: needs RoPluginHost API 6 for settings, found %u", kName, host->version);
     return false;
   }
+  g_host = host;
   for (int index = 0, count = host->SettingCount(kName, "Hide"); index < count; ++index) {
     const char* name = host->SettingItem(kName, "Hide", index);
     if (const int id = IdOf(name)) {
@@ -217,11 +320,8 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   }
   g_battle = host->SettingBool(kName, "Battleground");
   if (!g_battle && g_hidden.empty() && g_custom.empty()) {
-    host->Log("%s: Battleground is off and Hide and Custom are empty, nothing to do", kName);
+    host->Log("%s: Battleground is off and Hide and Custom are empty, nothing to do until a plugin adds a button", kName);
     return true;
   }
-  return ro::HookVirtual(host, "?OnCreate@UIMenuIconWnd@@UAEXHH@Z", &MenuHook::OnCreateDetour, g_onCreate, kName) &&
-         ((!g_battle && g_custom.empty()) ||
-          ro::HookVirtual(host, "?SendMsg@UIMenuIconWnd@@UAEHPAVUIWindow@@HHHHH@Z", &MenuHook::SendMsgDetour, g_sendMsg,
-                          kName));
+  return InstallHooks(g_battle || !g_custom.empty());
 }

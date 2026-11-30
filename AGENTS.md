@@ -78,7 +78,8 @@ python scripts/build.py --no-exe --install <client> --exe-name Ragexe.exe --tool
 
 - **One owner per hook point.** If a base already hooks a function, use its API, not a second hook:
   `LuaFiles` (`LuaScript::Load`: replace, load-after, ignore failure), `TextDrawHooks` (`UIWindow::DrawTextAt`:
-  rewrite or skip a draw), `ClientInfo` (`ClientInfo_LoginServer`), `RendererDX12` (frame callbacks).
+  rewrite or skip a draw), `ClientInfo` (`ClientInfo_LoginServer`), `RendererDX12` (frame callbacks), `MenuButtons`
+  (`UIMenuIconWnd::OnCreate`: a button in the menu below the HP/SP bars).
 - **Make a base** only when two or more plugins need the same hook point, shared state or helper. Name it by what it
   provides. It exports a C API from `<Name>Api.h` (`<NAME>_API`, `<NAME>_EXPORTS`); dependents declare
   `<Name> = "^x.y.z"` and call it directly.
