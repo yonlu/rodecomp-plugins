@@ -1,14 +1,29 @@
 name = "TalentTree"
 category = "Interface"
-version = "0.2.0"
+version = "0.3.0"
 libs = ["winmm.lib"]
-description = "A talent window with the three talent trees of the character's class: plan ranks with a left click, then Apply or Reset them; a right click on a talent opens its description. The trees are sample data for now, made for the Swordsman and Acolyte classes, and nothing is sent to the server."
+description = "A talent window with the three talent trees of the character's class: plan ranks with a left click, then Apply or Reset them; a right click on a talent opens its description. It opens with a key of its own, a button in the menu below the HP/SP bars or a chat command. The trees are sample data for now, made for the Swordsman and Acolyte classes, and nothing is sent to the server."
+
+[dependencies]
+MenuButtons = "^1.2.0"
 
 [settings.Command]
 type = "string"
 label = "Command"
 description = "Chat command that opens and closes the talent window, starting with /. While the trees are sample data, the command followed by reset clears the points of the trees shown, followed by knight or priest shows that class's trees, and followed by auto shows your own class's again."
 default = "/talent"
+
+[settings.DefaultKey]
+type = "string"
+label = "Default key"
+description = "Key that opens and closes the talent window until the player chooses another in the game's key settings (Interface tab, the Talents row). A letter, digit, F1 to F12, Insert, Delete, Home, End, PageUp or PageDown, alone or after Alt+, Ctrl+ or Shift+; empty for no key. The game's own default on the same key loses it: Alt+T is the homunculus's standby in the game, which then has no key until the player gives it one."
+default = "Alt+T"
+
+[settings.MenuButton]
+type = "bool"
+label = "Menu button"
+description = "The menu below the HP/SP bars has a Talents button. On by default."
+default = true
 
 [settings.Language]
 type = "enum"

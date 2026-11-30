@@ -34,21 +34,54 @@
 // - UIWindowMgr::EnsureWindow: a map change deletes every window (UIWindowMgr::ClearMapWindows) and the game only
 //   reopens a fixed list of its own. When the talent window was open at that moment, it is reopened right after the
 //   game recreates WID_BASICINFOWND, where the game reopens the others.
+//
+// The window's key is one of the game's own interface hotkeys, a row of its key settings window (UIHotKeyWnd) that
+// the player changes like any other. The game keeps those in Lua (Lua Files\HotKey: HOTKEY_2 is the Interface tab,
+// one entry per index with its default KEY1, modifier KEY2 and the row's text EXE; BEHAVIOR_TO_WINDOWID gives a
+// window's index, for the "(Alt + T)" in tooltips) and saves what the player changed by index in
+// SaveData\UserKeys.lua. Hooks:
+// - CSession::LoadLuaDataFiles (once, while the game starts): after it, a Lua chunk appends the talent entry to
+//   HOTKEY_2 with the DefaultKey setting as its default, takes that key from every game default that has it (Alt+T
+//   is the homunculus's standby: its row then shows no key, for the player to choose one), and names the entry's
+//   index for the talent window in BEHAVIOR_TO_WINDOWID. The game's own close button then shows the key too
+//   (UIButton::OnMouseHover).
+// - CSession::HotkeyCount and CSession::HotkeyIndex (the rows of a tab, and a row's index): the game's rows of the
+//   Interface tab would not show the entry, or not let it be chosen. It hides fixed indexes (HiddenInterfaceIndex in
+//   UserHotkeyMgr.cpp, among them 62, the first free index of a client whose HotKey file ends at 61). And it counts
+//   an entry without a text as a row but does not draw it (UIHotKeyWnd::Paint), so every row after one is drawn a
+//   line above the line a click selects (UIHotKeyWnd::RowFromPoint). The rows are therefore listed here, once the
+//   entry is added: the game's own rows that have a text, then the talent entry if it is not among them. While that
+//   list is the game's own, the two detours only pass on.
+// - UIWindowMgr::ProcessShortcutKey (a key pressed in game, outside a text field): its switch has no case for an
+//   index the game does not know, so the detour toggles the window itself, under the conditions ProcessShortcutKey
+//   sets before that switch. It compares the key pressed with the entry's current key (Lua's GetHotKey: the
+//   player's, else the default) instead of asking which entry the key belongs to as the game does
+//   (GetBehaviorOfHotKey2): that search of a tab ends at the first entry without a text, and a client whose message
+//   file lacks one (Projeto Yufa's has no MSI_HK_EQUIPMENT_PROPERTIES, index 61) never reaches the entries after it.
+//
+// The MenuButton setting adds a button to the menu below the HP/SP bars, through MenuButtons' API (it owns that
+// menu's grid): data/texture/talenttree/menu.bmp and menu_press.bmp, 32x34 in the shape of the game's menu icons.
 #include "RoPlugin.h"
 
 #include "Lang.h"
+#include "MenuButtonsApi.h"
 #include "TalentData.h"
 
 #include "Client/Input/InputCharset.h"
 #include "Client/Input/Language.h"
 #include "Client/Mode/CMode.h"
 #include "Client/Mode/ModeMgr.h"
+#include "Client/Replay/Replay.h"
 #include "Client/Session/Session.h"
+#include "Contents/Hotkeys/HotkeyInfo.h"
+#include "Contents/InstantVar.h"
 #include "Render/Renderer.h"
 #include "Resource/Bitmap/BitmapResource.h"
 #include "Resource/Bitmap/TextureNames.h"
 #include "Resource/ResourceMgr.h"
+#include "Script/LuaScript.h"
 #include "UI/Buttons/UIBitmapButton.h"
+#include "UI/GameSettings/UIHotKeyWnd.h"
 #include "UI/Skill/UISkillDescribeWnd.h"
 #include "UI/Text/UITextViewer.h"
 #include "UI/Text/UITransBalloonText.h"
@@ -68,6 +101,9 @@
 
 #define L10N(portuguese, english) {{u8##portuguese, u8##english}}
 
+// UIWindowMgr.cpp's, which no header declares: ProcessShortcutKey answers no key while its option 5 is set.
+extern CInstantVar g_modalFrameOptions;
+
 namespace {
   constexpr const char* kName = "TalentTree";
   // Not a window of the game: CUIRegisterMgr's own ids are 10001 to 10033, and UIWindowMgr::policy (which every
@@ -78,6 +114,10 @@ namespace {
   constexpr int kDescribeBase = -1000;
 
   constexpr lang::Text kTitle = L10N("Talentos", "Talents");
+  // The menu button's tooltip with the window's key, as UIMenuIcon::OnMouseMove words a stock button's.
+  constexpr const char* kTooltipWithKey = "%s (%s)";
+  constexpr const char* kMenuBitmap = "talenttree\\menu.bmp";
+  constexpr const char* kMenuPressedBitmap = "talenttree\\menu_press.bmp";
   constexpr lang::Text kTitleOfLine = L10N("%s - %s", "%s - %s");
   constexpr lang::Text kNoTrees = L10N("Os talentos desta classe ainda não foram feitos.", "This class has no talents yet.");
   // PLACEHOLDER: the sample command's lines, TalentData.cpp's kLines.
@@ -155,10 +195,23 @@ namespace {
   // which is not among the globals plugins link against.
   CUIRegisterMgr* (*g_registerMgr)();
 
+  // The DefaultKey setting as the game holds a hotkey: a virtual key and VK_MENU, VK_CONTROL, VK_SHIFT or 0; no key
+  // is 0, 0.
+  int g_defaultKey;
+  int g_defaultModifier;
+  // The talent entry's index in the Interface tab's hotkeys (HOTKEY_2), -1 until it is added.
+  int g_hotkey = -1;
+  // The Interface tab's rows in the key settings, as indexes, while they are not the game's own; empty otherwise.
+  std::vector<int> g_rows;
+
   void (CUIRegisterMgr::*g_load)();
   int (CSession::*g_getTalkType)(const char*, int*, std::string*);
   void (CSession::*g_setJob)(int);
   UIWindow* (UIWindowMgr::*g_ensureWindow)(int);
+  void (CSession::*g_loadLuaDataFiles)();
+  int (CSession::*g_hotkeyCount)(int) const;
+  int (CSession::*g_hotkeyIndex)(int, int) const;
+  bool (UIWindowMgr::*g_processShortcutKey)(int);
 
   int PanelX(int tree) {
     return kMargin + tree * (kPanelWidth + kPanelGap);
@@ -777,6 +830,207 @@ namespace {
     return false;
   }
 
+  // The DefaultKey setting: a key alone or after "Alt+", "Ctrl+" or "Shift+"; nothing is no key. False for any
+  // other text.
+  bool ParseKey(const char* text, int& key, int& modifier) {
+    struct Named {
+      const char* name;
+      int key;
+    };
+    static constexpr Named kModifiers[] = {{"Alt+", VK_MENU}, {"Ctrl+", VK_CONTROL}, {"Shift+", VK_SHIFT}};
+    static constexpr Named kKeys[] = {{"Insert", VK_INSERT}, {"Delete", VK_DELETE}, {"Home", VK_HOME},
+                                      {"End", VK_END},       {"PageUp", VK_PRIOR},  {"PageDown", VK_NEXT}};
+    key = 0;
+    modifier = 0;
+    if (text[0] == '\0') {
+      return true;
+    }
+    for (const Named& entry : kModifiers) {
+      const std::size_t length = std::strlen(entry.name);
+      if (_strnicmp(text, entry.name, length) == 0) {
+        modifier = entry.key;
+        text += length;
+        break;
+      }
+    }
+    if (text[0] != '\0' && text[1] == '\0' && std::isalnum(static_cast<unsigned char>(text[0]))) {
+      key = std::toupper(static_cast<unsigned char>(text[0]));
+      return true;
+    }
+    if (std::toupper(static_cast<unsigned char>(text[0])) == 'F') {
+      char* end = nullptr;
+      const long number = std::strtol(text + 1, &end, 10);
+      if (end != text + 1 && *end == '\0' && number >= 1 && number <= 12) {
+        key = VK_F1 + static_cast<int>(number) - 1;
+        return true;
+      }
+    }
+    for (const Named& entry : kKeys) {
+      if (_stricmp(text, entry.name) == 0) {
+        key = entry.key;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // The chunk CSession::LoadLuaDataFiles is followed by. Its arguments: the default key and modifier twice (as
+  // numbers to compare with, and as the entry's fields, where no key is nil as in the game's own entries), the
+  // row's text, and the talent window's id.
+  constexpr const char* kAddHotkey = R"lua(
+TALENTTREE_HOTKEY = -1
+TALENTTREE_CLEARED = 0
+if type(HOTKEY_2) == "table" and type(BEHAVIOR_TO_WINDOWID) == "table" then
+  local index = 0
+  while HOTKEY_2[index] ~= nil do
+    index = index + 1
+  end
+  local key, modifier = %d, %d
+  if key ~= 0 then
+    for tab = 1, 4 do
+      local entries = _G["HOTKEY_" .. tab]
+      if type(entries) == "table" then
+        for _, entry in pairs(entries) do
+          if type(entry) == "table" and entry.KEY1 == key and (entry.KEY2 or 0) == modifier then
+            entry.KEY1 = nil
+            entry.KEY2 = nil
+            TALENTTREE_CLEARED = TALENTTREE_CLEARED + 1
+          end
+        end
+      end
+    end
+  end
+  HOTKEY_2[index] = { KEY1 = %s, KEY2 = %s, EXE = "%s" }
+  BEHAVIOR_TO_WINDOWID[%d] = index
+  TALENTTREE_HOTKEY = index
+end
+)lua";
+
+  // Adds the talent window's entry to the game's hotkeys, once they are loaded.
+  void AddHotkey(CSession* session) {
+    LuaScript* script = session->m_hotkeyScript;
+    if (script == nullptr) {
+      g_log("%s: the game loaded no hotkey script, the talent window has no key", kName);
+      return;
+    }
+    char key[16] = "nil";
+    char modifier[16] = "nil";
+    if (g_defaultKey != 0) {
+      std::snprintf(key, sizeof(key), "%d", g_defaultKey);
+    }
+    if (g_defaultModifier != 0) {
+      std::snprintf(modifier, sizeof(modifier), "%d", g_defaultModifier);
+    }
+    char code[1536];
+    const int length =
+      std::snprintf(code, sizeof(code), kAddHotkey, g_defaultKey, g_defaultModifier, key, modifier, lang::Get(kTitle), kWindowId);
+    if (length < 0 || length >= static_cast<int>(sizeof(code)) || !script->Execute(code, static_cast<std::size_t>(length))) {
+      g_log("%s: the hotkey entry could not be added (the Lua chunk failed), the talent window has no key", kName);
+      return;
+    }
+    g_hotkey = script->GlobalInteger("TALENTTREE_HOTKEY");
+    if (g_hotkey < 0) {
+      g_log("%s: the game's Lua Files\\HotKey has no HOTKEY_2 or BEHAVIOR_TO_WINDOWID table, the talent window has no key", kName);
+      return;
+    }
+
+    // The rows: the game's that have a text (UIHotKeyWnd asks GetOriginalHotKeyInfo for it), then the entry.
+    const int gameRows = (session->*g_hotkeyCount)(HOTKEY_TAB_INTERFACE);
+    std::vector<int> rows;
+    bool gameOwn = true;
+    for (int row = 0; row < gameRows; ++row) {
+      const int index = (session->*g_hotkeyIndex)(HOTKEY_TAB_INTERFACE, row);
+      int unusedKey = 0;
+      int unusedModifier = 0;
+      const char* keyText = nullptr;
+      const char* description = nullptr;
+      if (index >= 0 &&
+          script->Call("GetOriginalHotKeyInfo", "dd>ddss", HOTKEY_TAB_INTERFACE + 1, index, &unusedKey, &unusedModifier, &keyText,
+                       &description) &&
+          description != nullptr && description[0] != '\0') {
+        rows.push_back(index);
+      } else {
+        gameOwn = false;
+      }
+    }
+    if (std::find(rows.begin(), rows.end(), g_hotkey) == rows.end()) {
+      rows.push_back(g_hotkey);
+      gameOwn = false;
+    }
+    const int shown = static_cast<int>(rows.size());
+    if (!gameOwn) {
+      g_rows = std::move(rows);
+    }
+    g_log("%s: key settings row added (Interface tab, index %d), %d game default(s) on its key cleared; the tab has %d rows%s", kName,
+          g_hotkey, script->GlobalInteger("TALENTTREE_CLEARED"), shown,
+          gameOwn ? "" : ", listed by this plugin (the game hides that index, or lists an entry without a text)");
+  }
+
+  // The menu button's tooltip: the window's name and, when it has one, its key as the key settings name it.
+  const char* MenuTooltip() {
+    static std::string text;
+    const char* key = nullptr;
+    text = lang::Get(kTitle);
+    if (g_hotkey >= 0 && g_session.m_hotkeyScript != nullptr &&
+        g_session.m_hotkeyScript->Call("GetBeHaviorOfWindow", "d>s", kWindowId, &key) && key != nullptr && key[0] != '\0') {
+      char withKey[96];
+      std::snprintf(withKey, sizeof(withKey), kTooltipWithKey, lang::Get(kTitle), key);
+      text = withKey;
+    }
+    return text.c_str();
+  }
+
+  struct LuaHook : CSession {
+    void LoadLuaDataFilesDetour() {
+      (this->*g_loadLuaDataFiles)();
+      AddHotkey(this);
+    }
+
+    int HotkeyCountDetour(int tab) const {
+      if (tab == HOTKEY_TAB_INTERFACE && !g_rows.empty()) {
+        return static_cast<int>(g_rows.size());
+      }
+      return (this->*g_hotkeyCount)(tab);
+    }
+
+    int HotkeyIndexDetour(int tab, int row) const {
+      if (tab == HOTKEY_TAB_INTERFACE && !g_rows.empty()) {
+        return row >= 0 && row < static_cast<int>(g_rows.size()) ? g_rows[row] : -1;
+      }
+      return (this->*g_hotkeyIndex)(tab, row);
+    }
+  };
+
+  struct KeyHook : UIWindowMgr {
+    // What UIWindowMgr::ProcessShortcutKey asks before its switch runs a window's hotkey.
+    bool AnswersHotkeys() {
+      return g_replayAnimationScaling == 0 && g_modalFrameOptions.Get(5) <= 0 && this->privateAirplaneWnd == nullptr &&
+             this->basicInfoWnd != nullptr &&
+             (this->modalResponse != 0 ||
+              (this->LookupWindow(WID_SELECTPACKAGEITEMBOX) == nullptr && this->LookupWindow(WID_WAITDBSAVEWND) == nullptr));
+    }
+
+    // The key pressed (keyCode with modifierKey, as UIWindowMgr::TranslateHotkey left them) is the talent entry's.
+    bool IsTalentKey() {
+      int key = 0;
+      int modifier = 0;
+      const char* keyText = nullptr;
+      const char* description = nullptr;
+      return g_session.m_hotkeyScript != nullptr &&
+             g_session.m_hotkeyScript->Call("GetHotKey", "dd>ddss", HOTKEY_TAB_INTERFACE + 1, g_hotkey, &key, &modifier, &keyText,
+                                            &description) &&
+             key != 0 && key == this->keyCode && modifier == this->modifierKey;
+    }
+
+    bool ProcessShortcutKeyDetour(int action) {
+      if (action == HOTKEY_ASSIGN_CHECK_CONFLICT && g_hotkey >= 0 && this->AnswersHotkeys() && this->IsTalentKey()) {
+        ToggleWindow();
+        return true;
+      }
+      return (this->*g_processShortcutKey)(action);
+    }
+  };
+
   struct RegisterHook : CUIRegisterMgr {
     void LoadDetour() {
       if (!this->IsRegistered(kWindowId)) {
@@ -840,9 +1094,29 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
     host->Log("%s: the exe has no Singleton<CUIRegisterMgr>::GetInstance, the window cannot be registered", kName);
     return false;
   }
-  host->Log("%s: %s opens the talent window (window id %d), texts in %s", kName, g_command.c_str(), kWindowId, language);
-  return ro::Hook(host, &CUIRegisterMgr::Load, &RegisterHook::LoadDetour, g_load, kName) &&
-         ro::Hook(host, &CSession::GetTalkType, &SessionHook::GetTalkTypeDetour, g_getTalkType, kName) &&
-         ro::Hook(host, &CSession::SetJob, &JobHook::SetJobDetour, g_setJob, kName) &&
-         ro::Hook(host, &UIWindowMgr::EnsureWindow, &WindowMgrHook::EnsureWindowDetour, g_ensureWindow, kName);
+  const char* defaultKey = host->SettingString(kName, "DefaultKey");
+  if (!ParseKey(defaultKey, g_defaultKey, g_defaultModifier)) {
+    host->Log("%s: DefaultKey \"%s\" is no key (a letter, digit, F1 to F12, Insert, Delete, Home, End, PageUp or PageDown, alone or "
+              "after Alt+, Ctrl+ or Shift+), the talent window starts without one",
+              kName, defaultKey);
+    defaultKey = "";
+  }
+  host->Log("%s: %s opens the talent window (window id %d), default key %s, texts in %s", kName, g_command.c_str(), kWindowId,
+            defaultKey[0] != '\0' ? defaultKey : "none", language);
+  if (!ro::Hook(host, &CUIRegisterMgr::Load, &RegisterHook::LoadDetour, g_load, kName) ||
+      !ro::Hook(host, &CSession::GetTalkType, &SessionHook::GetTalkTypeDetour, g_getTalkType, kName) ||
+      !ro::Hook(host, &CSession::SetJob, &JobHook::SetJobDetour, g_setJob, kName) ||
+      !ro::Hook(host, &UIWindowMgr::EnsureWindow, &WindowMgrHook::EnsureWindowDetour, g_ensureWindow, kName) ||
+      !ro::Hook(host, &CSession::LoadLuaDataFiles, &LuaHook::LoadLuaDataFilesDetour, g_loadLuaDataFiles, kName) ||
+      !ro::Hook(host, &CSession::HotkeyCount, &LuaHook::HotkeyCountDetour, g_hotkeyCount, kName) ||
+      !ro::Hook(host, &CSession::HotkeyIndex, &LuaHook::HotkeyIndexDetour, g_hotkeyIndex, kName) ||
+      !ro::Hook(host, &UIWindowMgr::ProcessShortcutKey, &KeyHook::ProcessShortcutKeyDetour, g_processShortcutKey, kName)) {
+    return false;
+  }
+  if (!host->SettingBool(kName, "MenuButton")) {
+    host->Log("%s: MenuButton is off, no button in the menu", kName);
+  } else if (!MenuButtons_Add(kMenuBitmap, kMenuPressedBitmap, &ToggleWindow, &MenuTooltip)) {
+    host->Log("%s: MenuButtons did not take the menu button, the window opens with its key and %s only", kName, g_command.c_str());
+  }
+  return true;
 }
