@@ -1,13 +1,13 @@
 name = "TalentTree"
 category = "Interface"
-version = "0.1.0"
+version = "0.2.0"
 libs = ["winmm.lib"]
-description = "A talent window with three talent trees: plan ranks with a left click, then Apply or Reset them; a right click on a talent opens its description. The trees are sample data for now and nothing is sent to the server."
+description = "A talent window with the three talent trees of the character's class: plan ranks with a left click, then Apply or Reset them; a right click on a talent opens its description. The trees are sample data for now, made for the Swordsman and Acolyte classes, and nothing is sent to the server."
 
 [settings.Command]
 type = "string"
 label = "Command"
-description = "Chat command that opens and closes the talent window, starting with /. While the trees are sample data, the command followed by reset clears every point."
+description = "Chat command that opens and closes the talent window, starting with /. While the trees are sample data, the command followed by reset clears the points of the trees shown, followed by knight or priest shows that class's trees, and followed by auto shows your own class's again."
 default = "/talent"
 
 [settings.Language]

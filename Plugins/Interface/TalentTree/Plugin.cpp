@@ -1,11 +1,12 @@
-// A talent window: three talent trees side by side in one frame window, with arrows from a talent to the one it
-// unlocks. It works like the skill window's tree. A left click plans one more rank and the Apply and Reset buttons of
+// A talent window: the three talent trees of the character's job line side by side in one frame window, with arrows
+// from a talent to the one it unlocks. It works like the skill window's tree. A left click plans one more rank and the Apply and Reset buttons of
 // the button bar keep or drop the planned ranks (UINewSkillListWnd's btn_apply and btn_reset). The talent under the
 // cursor and the one it requires get the skill tree's highlight box (UINewSkillListWnd::DrawSkillTree) and the
 // talent's name as a tooltip. A right click opens the game's own skill description window (UISkillDescribeWnd) with
 // the talent's text: its two text viewers are filled here as its UM_SKILLDESCRIBE handler fills them for a skill.
 // What the trees hold and how many points are spent comes from TalentData.h only (sample data for now; nothing is
-// sent to the server). Every text is in Lang.h's languages.
+// sent to the server). It is told the character's job and answers with that job line's trees, or with none for a line
+// whose trees are not made: the window then says so instead of drawing trees. Every text is in Lang.h's languages.
 //
 // Talents and trees have their own icons, 24x24 textures in the shapes Ragnarok Online gives its skill icons
 // (data/texture/talenttree/icons/<name>.bmp).
@@ -24,8 +25,12 @@
 // - CUIRegisterMgr::Load (run once from InitializeManagers): registers the window first, so Load also reads its saved
 //   position. If that hook never ran, the command registers it on first use.
 // - CSession::GetTalkType: the Command setting toggles the window while in game and reports talk type -1 with offset
-//   -1, which the chat window passes on without doing anything (as GrfSlashCommand does). Followed by "reset" it
-//   forgets every sample point instead.
+//   -1, which the chat window passes on without doing anything (as GrfSlashCommand does). While the data is a sample,
+//   the command followed by "reset" forgets the points of the trees shown, followed by "knight" or "priest" shows that
+//   line's trees whatever the character's job, and followed by "auto" shows the job's own again.
+// - CSession::SetJob (every change of CSession::m_job goes through it: choosing a character, a job change): tells the
+//   job to TalentData.h, and an open window draws the new line's trees. The window also tells the job when it is
+//   created, for a character whose job was set before this plugin's hook was there.
 // - UIWindowMgr::EnsureWindow: a map change deletes every window (UIWindowMgr::ClearMapWindows) and the game only
 //   reopens a fixed list of its own. When the talent window was open at that moment, it is reopened right after the
 //   game recreates WID_BASICINFOWND, where the game reopens the others.
@@ -73,6 +78,11 @@ namespace {
   constexpr int kDescribeBase = -1000;
 
   constexpr lang::Text kTitle = L10N("Talentos", "Talents");
+  constexpr lang::Text kTitleOfLine = L10N("%s - %s", "%s - %s");
+  constexpr lang::Text kNoTrees = L10N("Os talentos desta classe ainda não foram feitos.", "This class has no talents yet.");
+  // PLACEHOLDER: the sample command's lines, TalentData.cpp's kLines.
+  constexpr lang::Text kNoTreesSample =
+    L10N("Exemplo: %s knight e %s priest mostram os de outra classe.", "Sample: %s knight and %s priest show another class's.");
   constexpr lang::Text kPoints = L10N("Pontos de talento: %d", "Talent points: %d");
   constexpr lang::Text kPointsPlanned = L10N("(%d a aplicar)", "(%d to apply)");
   constexpr lang::Text kTooltip = L10N("%s (%d/%d)", "%s (%d/%d)");
@@ -135,17 +145,6 @@ namespace {
   constexpr std::uint32_t kHighlightEdge = 0xC1B6FF;
   constexpr std::uint32_t kPlannedFill = 0xF0C4AF;
 
-  struct Tint {
-    int top[3];
-    int bottom[3];
-  };
-  // One background per tree, top to bottom.
-  constexpr Tint kTints[talents::kTreeCount] = {
-    {{104, 66, 30}, {34, 22, 14}},
-    {{120, 34, 26}, {38, 12, 12}},
-    {{44, 76, 112}, {14, 24, 40}},
-  };
-
   // CBitmapRes::CreateAuxiliary's grey copy of a bitmap, the one the skill window draws for a skill not learned.
   constexpr int kGreyIcon = 1;
 
@@ -158,6 +157,7 @@ namespace {
 
   void (CUIRegisterMgr::*g_load)();
   int (CSession::*g_getTalkType)(const char*, int*, std::string*);
+  void (CSession::*g_setJob)(int);
   UIWindow* (UIWindowMgr::*g_ensureWindow)(int);
 
   int PanelX(int tree) {
@@ -271,6 +271,7 @@ namespace {
       if (const CBitmapRes* bar = LoadBitmap(kBarMiddle)) {
         this->m_barHeight = bar->image.height;
       }
+      talents::SetJob(g_session.m_job);
       const int height = kContentBottom + this->m_barHeight;
       this->Resize(kWidth, height);
       this->Move(std::max(0, (g_renderer->viewport.width - kWidth) / 2), std::max(0, (g_renderer->viewport.height - height) / 2));
@@ -304,14 +305,24 @@ namespace {
       this->FillRegion(0, kTitleHeight, kWidth, bodyHeight, kBody);
       this->FillRegion(0, kTitleHeight, 1, bodyHeight, kFrame);
       this->FillRegion(kWidth - 1, kTitleHeight, 1, bodyHeight, kFrame);
-      this->DrawTitleBar(true, lang::Get(kTitle), 0);
+      char text[160];
+      if (!talents::HasTrees()) {
+        this->DrawTitleBar(true, lang::Get(kTitle), 0);
+        const int middle = kTitleHeight + bodyHeight / 2;
+        this->DrawCentred(middle - 18, lang::Get(kNoTrees));
+        std::snprintf(text, sizeof(text), lang::Get(kNoTreesSample), g_command.c_str(), g_command.c_str());
+        this->DrawCentred(middle + 6, text);
+        this->DrawBar();
+        return;
+      }
+      std::snprintf(text, sizeof(text), lang::Get(kTitleOfLine), lang::Get(kTitle), lang::Get(talents::LineName()));
+      this->DrawTitleBar(true, text, 0);
       for (int tree = 0; tree < talents::kTreeCount; ++tree) {
         this->DrawPanel(tree);
       }
 
       this->DrawBar();
       const int textY = this->geometry.height - this->m_barHeight + (this->m_barHeight - 12) / 2;
-      char text[96];
       std::snprintf(text, sizeof(text), lang::Get(kPoints), talents::PointsLeft());
       this->DrawTextAt(10, textY, text, 0, 0, 12, kBarText, 0, 0);
       if (const int planned = talents::PlannedPoints()) {
@@ -429,6 +440,14 @@ namespace {
       this->Invalidate();
     }
 
+    // After the trees shown changed: a description, the hover and the tooltip are of a talent of the trees before.
+    void TreesChanged() {
+      CloseTalentDescription();
+      this->m_hoverTree = -1;
+      this->m_hoverTalent = -1;
+      this->Refresh();
+    }
+
   private:
     UIBitmapButton* AddPlanButton(const char* name, int id) {
       const std::string path = std::string("유저인터페이스\\") + name;
@@ -443,7 +462,7 @@ namespace {
     }
 
     bool TalentAt(int x, int y, int& tree, int& index) const {
-      for (tree = 0; tree < talents::kTreeCount; ++tree) {
+      for (tree = 0; talents::HasTrees() && tree < talents::kTreeCount; ++tree) {
         const talents::Tree& list = talents::GetTree(tree);
         for (index = 0; index < list.count; ++index) {
           const int left = IconX(tree, list.talents[index]) - 2;
@@ -484,6 +503,10 @@ namespace {
         this->Refresh();
       }
       return true;
+    }
+
+    void DrawCentred(int y, const char* text) {
+      this->DrawTextAt((kWidth - this->TextWidth(text, 0, 0, 12, 0, 0)) / 2, y, text, 0, 0, 12, kBarText, 0, 0);
     }
 
     // "Name (rank/max)" next to the cursor, as the skill window shows a skill's name. CMode::ShowTooltip rebuilds
@@ -639,7 +662,7 @@ namespace {
     void DrawPanel(int tree) {
       const talents::Tree& list = talents::GetTree(tree);
       const int x = PanelX(tree);
-      const Tint& tint = kTints[tree];
+      const talents::Tint& tint = list.tint;
       for (int line = 0; line < kPanelHeight; line += 2) {
         int channel[3];
         for (int index = 0; index < 3; ++index) {
@@ -706,12 +729,52 @@ namespace {
     }
   }
 
+  // The open talent window, after the trees shown changed.
+  void TreesChanged() {
+    if (UIWindow* window = g_windowMgr.LookupWindow(static_cast<WindowId>(kWindowId))) {
+      static_cast<TalentWnd*>(window)->TreesChanged();
+    }
+  }
+
+  // After the sample command chose a line: its trees, in the window, opened if it was not.
+  void ShowSampleTrees() {
+    Registry();
+    if (g_windowMgr.LookupWindow(static_cast<WindowId>(kWindowId)) != nullptr) {
+      TreesChanged();
+    } else {
+      g_windowMgr.EnsureWindow(kWindowId);
+    }
+  }
+
   void ForgetSamplePoints() {
     talents::ForgetAll();
     if (UIWindow* window = g_windowMgr.LookupWindow(static_cast<WindowId>(kWindowId))) {
       static_cast<TalentWnd*>(window)->Refresh();
     }
     g_windowMgr.SendNotice(UIM_PUSHINTOCHATHISTORY, reinterpret_cast<std::intptr_t>(lang::Get(kForgotten)), 0x00FFFF, 0, 0, 0);
+  }
+
+  // What follows the command, without the spaces at its end: nothing toggles the window. PLACEHOLDER: "reset" forgets
+  // the sample points, and the name of a line or "auto" chooses the trees shown. False for anything else, which is
+  // then the game's to answer.
+  bool RunCommand(const std::string& argument) {
+    if (argument.empty()) {
+      ToggleWindow();
+      return true;
+    }
+    if (argument[0] != ' ') {
+      return false;
+    }
+    const char* word = argument.c_str() + argument.find_first_not_of(' ');
+    if (_stricmp(word, "reset") == 0) {
+      ForgetSamplePoints();
+      return true;
+    }
+    if (talents::ShowLine(word)) {
+      ShowSampleTrees();
+      return true;
+    }
+    return false;
   }
 
   struct RegisterHook : CUIRegisterMgr {
@@ -728,17 +791,21 @@ namespace {
       if (text != nullptr && g_modeMgr.GetGameMode() != nullptr && _strnicmp(text, g_command.c_str(), g_command.size()) == 0) {
         std::string argument = text + g_command.size();
         argument.erase(argument.find_last_not_of(' ') + 1);
-        if (argument.empty() || _stricmp(argument.c_str(), " reset") == 0) {
-          if (argument.empty()) {
-            ToggleWindow();
-          } else {
-            ForgetSamplePoints();
-          }
+        if (RunCommand(argument)) {
           *talkType = -1;
           return -1;
         }
       }
       return (this->*g_getTalkType)(text, talkType, parts);
+    }
+  };
+
+  struct JobHook : CSession {
+    void SetJobDetour(int job) {
+      (this->*g_setJob)(job);
+      if (talents::SetJob(job)) {
+        TreesChanged();
+      }
     }
   };
 
@@ -776,5 +843,6 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   host->Log("%s: %s opens the talent window (window id %d), texts in %s", kName, g_command.c_str(), kWindowId, language);
   return ro::Hook(host, &CUIRegisterMgr::Load, &RegisterHook::LoadDetour, g_load, kName) &&
          ro::Hook(host, &CSession::GetTalkType, &SessionHook::GetTalkTypeDetour, g_getTalkType, kName) &&
+         ro::Hook(host, &CSession::SetJob, &JobHook::SetJobDetour, g_setJob, kName) &&
          ro::Hook(host, &UIWindowMgr::EnsureWindow, &WindowMgrHook::EnsureWindowDetour, g_ensureWindow, kName);
 }
