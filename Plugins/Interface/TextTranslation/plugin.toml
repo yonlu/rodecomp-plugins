@@ -1,0 +1,30 @@
+name = "TextTranslation"
+category = "Interface"
+version = "1.0.0"
+description = "Translates the Korean texts built into the game, such as the title of its message boxes, the tabs of the equipment properties window and a pet egg's description, which every other language shows as garbled characters."
+
+[settings.Language]
+type = "enum"
+label = "Language"
+description = "Language the built-in Korean texts are shown in."
+values = ["Portuguese", "English", "Korean"]
+default = "Portuguese"
+
+[settings.Language.choices]
+Portuguese = { label = "Portuguese", description = "Brazilian Portuguese." }
+English = { label = "English", description = "English." }
+Korean = { label = "Korean", description = "The Korean text itself, drawn with a Korean font so it can be read." }
+
+[settings.File]
+type = "path"
+label = "More translations"
+description = "Text file with translations of your own (relative to the client folder); empty for none. One per line, as \"Korean text\" = \"translation\", saved as UTF-8; a line starting with # is a comment. A translation here replaces the built-in one for the same text, and an empty one shows the Korean text itself."
+kind = "file"
+filter = ["*.txt"]
+default = ""
+
+[settings.LogUntranslated]
+type = "bool"
+label = "List untranslated texts"
+description = "Writes every Korean text the game draws without a translation to RoPluginHost.log, once each, as a line you can copy into the file above. Off by default."
+default = false
