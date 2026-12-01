@@ -1,0 +1,114 @@
+# Objects of rodecomp's exe build (rodecomp/build/exe) linked into the preview as they are: the game's own machine
+# code. One unit per line as in rodecomp/data/compile.json, without its extension, or a pattern with *.
+#
+# When the preview says it "needs game code the preview does not have", the object that defines the function it names
+# goes here (grep the function in rodecomp/Source to find its file), unless the function belongs to a part of the
+# game a window should not start (the session, the network, a game mode): that one gets a stand-in in host/Game.cpp.
+
+# Windows and the window manager
+Source/UI/Window/UIWindow
+Source/UI/Window/UIFrameWnd
+Source/UI/Window/FrameSkin
+Source/UI/Window/WindowBorder
+Source/UI/Window/WindowTitlebar
+Source/UI/Window/WindowOverlay
+Source/UI/Window/UIRegisterMgr
+Source/UI/Window/UIControl
+Source/UI/Window/UIWindowMgr
+Source/UI/Window/WindowFrameUpdate
+Source/UI/Window/WindowOrdering
+Source/UI/Window/FrameFocus
+Source/UI/Window/InputFocus
+Source/UI/Window/WindowRegistration
+Source/UI/Window/WindowRetirement
+Source/UI/Window/WindowMouseHit
+Source/UI/Window/WindowAncestry
+Source/UI/Window/WindowMgrState
+Source/UI/Window/WindowPolicy
+Source/UI/Shortcuts/ShortcutVisibility
+Source/UI/Layout/SnapMgr
+Source/UI/Layout/SnapRectangle
+Source/UI/Layout/WindowSnapping
+Source/Render/Primitives/UIRPData
+Source/Render/Primitives/RenderPrimitive
+
+# Controls
+Source/UI/Buttons/UIButton
+Source/UI/Buttons/UIBitmapButton
+Source/UI/Buttons/UIBmpRadioBtn
+Source/UI/Buttons/UITextButton
+Source/UI/Lists/UIListBox
+Source/UI/Lists/UIScrollBar
+
+# Text: viewers, balloons (tooltips), wrapping, fonts
+Source/UI/Text/UITextViewer
+Source/UI/Text/UITextViewerMessages
+Source/UI/Text/UITextViewerLinks
+Source/UI/Text/UITransBalloonText
+Source/UI/Text/UIBalloonText
+Source/UI/Text/TextMarkup
+Source/UI/Text/ColoredText
+Source/UI/Text/TextWrapping
+Source/UI/Text/PixelTextWrapping
+Source/Render/Text/TextContext
+Source/Render/Text/FontCache
+Source/Client/Mode/ModeTooltip
+
+# The game's own windows a plugin opens (UISkillDescribeWnd is in UIChooseSellBuyWnd.cpp)
+Source/UI/Acceptance/UIChooseSellBuyWnd
+
+# Window surfaces and bitmaps
+Source/Render/DeviceContext/DCBitmap
+Source/Render/Textures/BitmapPixels
+Source/Resource/Bitmap/TextureNames
+Source/Resource/Bitmap/BitmapResource
+Source/Resource/Bitmap/BitmapImage
+Source/Resource/Bitmap/SkinPalette
+Source/Resource/Resource
+Source/Resource/ResourceMgr
+Source/Resource/ResourceAliases
+Source/Contents/Skin/SkinInfo
+Source/Contents/Skin/SkinMgr
+
+# Files and archives (GRF)
+Source/File/File
+Source/File/ResourcePath
+Source/File/CommonObject
+Source/Archive/GPak
+Source/Archive/MemMapPakFile
+Source/Archive/PakAuxiliary
+Source/Archive/PakCipher
+Source/Archive/PakCrypto
+Source/Archive/PakFile
+Source/Archive/PakName
+Source/Archive/PakRegistry
+ThirdParty/zlib/*
+
+# Language, service and message table
+Source/Client/Input/InputCharset
+Source/Client/Input/Language
+Source/Client/Input/LanguageTC
+Source/Network/TextEncoding
+Source/Contents/Configuration/ServiceConfiguration
+Source/Contents/Configuration/ServiceOptions
+Source/Contents/Tables/MessageTable
+
+# Mode and replay state that windows ask about
+Source/Client/Mode/ModeMgr
+Source/Client/Mode/ModeCursor
+Source/Client/Replay/Replay
+
+# Utilities
+Source/Utility/AES
+Source/Utility/Cipher/XorBytes
+Source/Utility/Random/RandomBytes
+Source/Utility/Text/Base64
+Source/Utility/Text/FormatString
+Source/Utility/Text/GroupedInteger
+Source/Utility/Text/StringUtil
+Source/Utility/Threading/NSyncObject
+
+# Projeto Yufa's talent window, which is the game's own (rodecomp/Source/Yufa/Talent), and the Lua its talent file
+# runs in
+Source/Yufa/Talent/*
+ThirdParty/lua/src/*
