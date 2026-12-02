@@ -2,7 +2,7 @@
 # relsig-id v1-msvc14.29.30133-2bdb3db7d732
 ?ClearSurface@UIWindow@@QAEXI@Z 90851ea2c2b0ebb6
 ?DrawBitmap@UIWindow@@QAEXHHPAVCBitmapRes@@H@Z f95ec6250429f855
-?DrawCharacter@UINewSkillListWnd@@QAEXXZ 45bbf121a13c1fc3
+?DrawCharacter@UINewSkillListWnd@@QAEXXZ 53f3aa42177711a5
 ?DrawRoundedOutline@UIWindow@@QAEXHHHHI@Z 818432cc0a170d8b
 ?DrawSkillList@UINewSkillListWnd@@QAEXXZ 7053dcc24a8fc2ca
 ?DrawSkillTree@UINewSkillListWnd@@QAEXXZ 10ec06f538ac742e

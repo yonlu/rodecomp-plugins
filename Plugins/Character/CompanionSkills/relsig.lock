@@ -3,7 +3,7 @@
 ?Call@LuaScript@@QAA_NV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@PBDZZ b40230800cb69eb7
 ?IsHomunculusSkill@CSession@@QBEHI@Z 0a2aa75737a06efb
 ?IsMercenarySkill@CSession@@QBEHI@Z 0b0bf526900369b0
-?IsSupportSkill@@YA_NH@Z f8b83211d867ffda
+?IsSupportSkill@@YA_NH@Z f9d12ae58821a81b
 _lua_getfield edf5c32433d925e1
 _lua_settop f4f4fbae9484195a
 _lua_type b3019664bd51d904

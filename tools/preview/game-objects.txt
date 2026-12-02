@@ -111,4 +111,5 @@ Source/Utility/Threading/NSyncObject
 # Projeto Yufa's talent window, which is the game's own (rodecomp/Source/Yufa/Talent), and the Lua its talent file
 # runs in
 Source/Yufa/Talent/*
+Source/Yufa/Text/*
 ThirdParty/lua/src/*
