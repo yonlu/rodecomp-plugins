@@ -7,6 +7,8 @@
 #include "Preview.h"
 
 #include "Archive/PakRegistry.h"
+#include "Contents/Items/ItemDescription.h"
+#include "Network/Connection/Connection.h"
 #include "Client/Input/Mouse.h"
 #include "Client/Mode/CGameMode.h"
 #include "Client/Mode/ModeMgr.h"
@@ -23,6 +25,8 @@
 #include "UI/Window/UIWindowMgr.h"
 #include "Utility/Hash/GGHashMgr.h"
 #include "Utility/Lexicon/LexiconBoundary.h"
+#include "Yufa/AuraLoot/AuraLootConfig.h"
+#include "Yufa/AuraLoot/AuraLootWnd.h"
 #include "Yufa/Talent/TalentWnd.h"
 
 #include <windows.h>
@@ -261,8 +265,9 @@ namespace preview {
       }
       // A chat line no plugin took: in the game it is a command of the game's, or something to say.
       int GetTalkTypeStandIn(const char* text, int* talkType, std::string*) {
-        // The talent command is the game's own in Projeto Yufa's client: CSession::GetTalkType asks it first.
-        if (talents::RunChatCommand(text)) {
+        // The talent and aura loot commands are the game's own in Projeto Yufa's client: CSession::GetTalkType asks
+        // them first.
+        if (talents::RunChatCommand(text) || auraloot::RunChatCommand(text)) {
           *talkType = -1;
           return -1;
         }
@@ -313,6 +318,27 @@ namespace preview {
         return 0;
       }
     };
+
+    // A few items for the windows that look items up by name (the aura loot window), as the game has them once it
+    // read its item tables: the preview does not read them.
+    void AddSampleItems() {
+      struct Sample {
+        int id;
+        const char* name;
+      };
+      // Windows-1252, as the Brazilian client's tables are.
+      static const Sample kSamples[] = {
+        {501, "Po\xe7\xe3o Vermelha"}, {502, "Po\xe7\xe3o Laranja"}, {503, "Po\xe7\xe3o Amarela"}, {504, "Po\xe7\xe3o Branca"},
+        {505, "Po\xe7\xe3o Azul"},     {512, "Ma\xe7\xe3"},           {601, "Asa de Mosca"},          {602, "Asa de Borboleta"},
+        {909, "Jellopy"},              {984, "Oridecon"},             {985, "Elunium"},               {1101, "Espada"},
+        {2301, "Roupas de Algod\xe3o"}, {4001, "Carta Poring"},        {4004, "Carta Drops"},          {7041, "Pena Fina"},
+      };
+      for (const Sample& sample : kSamples) {
+        ITEM_DESC& description = g_itemDescriptions[sample.id];
+        description.identifiedName = sample.name;
+        description.unidentifiedName = sample.name;
+      }
+    }
 
     bool InstallStandIns() {
       return StandIn(&PakRegistry::Read, &ArchiveStandIn::ReadStandIn) &&
@@ -379,6 +405,7 @@ namespace preview {
 
     bool started = false;
     Guarded("starting", [&] {
+      AddSampleItems();
       started = StartPlugins();
       // InitializeManagers, then choosing a character.
       Singleton<CUIRegisterMgr>::GetInstance()->Load();
@@ -482,4 +509,48 @@ namespace preview {
       }
     });
   }
+}
+
+// The connection to the server, which the preview does not start (Network/Connection is not among its objects, so
+// these are the only definitions): what a window sends is written under the screen. The aura loot settings
+// (CZ_AURALOOT_CONFIG) are answered as Projeto Yufa's server answers them, with the same settings
+// (ZC_AURALOOT_CONFIG), so that the window shows a change as in the game.
+CRagConnection& GetRagConnection() {
+  static void* connection = std::calloc(1, sizeof(CRagConnection));
+  return *static_cast<CRagConnection*>(connection);
+}
+
+bool CConnection::Send(int bytes, const void* data) {
+  const unsigned char* packet = static_cast<const unsigned char*>(data);
+  const int id = bytes >= 2 ? packet[0] | (packet[1] << 8) : -1;
+  preview::Log("preview: sent packet 0x%04x, %d bytes", id, bytes);
+  if (id == auraloot::config::kConfigSend && bytes >= 8) {
+    // 0e06 len.W flags.B categories.B count.W {id.L collect.B}* -> 0e07 len.W flags.B categories.B max.W count.W ...
+    const int length = bytes + 2;
+    std::vector<unsigned char> answer(length);
+    answer[0] = static_cast<unsigned char>(auraloot::config::kConfig & 0xFF);
+    answer[1] = static_cast<unsigned char>(auraloot::config::kConfig >> 8);
+    answer[2] = static_cast<unsigned char>(length & 0xFF);
+    answer[3] = static_cast<unsigned char>(length >> 8);
+    answer[4] = packet[4];
+    answer[5] = packet[5];
+    answer[6] = 64;
+    answer[7] = 0;
+    std::memcpy(answer.data() + 8, packet + 6, bytes - 6);
+    auraloot::config::Receive(answer.data(), static_cast<unsigned>(length));
+  }
+  return true;
+}
+
+// The skill descriptions' file watch (rodecomp/Source/Yufa/Skill), which UIWindowMgr::UpdateFrameWindows calls every
+// frame: the preview has no skill descriptions to watch.
+namespace skilltext {
+  void WatchFiles() {}
+}
+
+// An item's icon (rodecomp/Source/UI/Shop/ItemDrawing.cpp), whose path the game's session finds from the item
+// tables the preview does not read: a grey square in its place.
+void UIWindow::DrawItemIconFromId(int x, int y, const char*, unsigned char) {
+  this->FillRegion(x + 2, y + 2, 20, 20, 0xC8C8C8);
+  this->DrawRectOutline(x + 2, y + 2, 20, 20, 0x969696);
 }

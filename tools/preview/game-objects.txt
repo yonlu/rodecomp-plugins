@@ -37,6 +37,13 @@ Source/UI/Buttons/UIButton
 Source/UI/Buttons/UIBitmapButton
 Source/UI/Buttons/UIBmpRadioBtn
 Source/UI/Buttons/UITextButton
+Source/UI/Buttons/UICheckBox
+Source/UI/Edit/UIEditCtrl
+Source/UI/Edit/EditTextState
+Source/UI/Edit/EditViewport
+Source/UI/Edit/UIEditLinks
+Source/UI/Edit/UIEditVariants
+Source/UI/Navigation/NavigationLink
 Source/UI/Lists/UIListBox
 Source/UI/Lists/UIScrollBar
 
@@ -108,8 +115,11 @@ Source/Utility/Text/GroupedInteger
 Source/Utility/Text/StringUtil
 Source/Utility/Threading/NSyncObject
 
-# Projeto Yufa's talent window, which is the game's own (rodecomp/Source/Yufa/Talent), and the Lua its talent file
+# Projeto Yufa's talent window and aura loot window, which are the game's own (rodecomp/Source/Yufa/Talent), and the Lua its talent file
 # runs in
 Source/Yufa/Talent/*
+Source/Yufa/AuraLoot/AuraLootConfig
+Source/Yufa/AuraLoot/AuraLootWnd
+Source/Contents/Items/ItemDescription
 Source/Yufa/Text/*
 ThirdParty/lua/src/*

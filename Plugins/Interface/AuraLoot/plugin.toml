@@ -1,0 +1,7 @@
+name = "AuraLoot"
+category = "Interface"
+version = "1.0.0"
+description = "An Aura Loot button in the menu below the HP/SP bars, which opens the aura loot settings window (what is picked up, the pickup sound, aura loot on or off). The window itself is part of the game: it also opens with the /auraloot chat command. Turn this off to play without the button."
+
+[dependencies]
+MenuButtons = "^1.2.0"
