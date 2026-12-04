@@ -44,13 +44,20 @@ namespace enhanced {
       return true;
     }
 
+    // [settings.Enhanced]: Table's index for it, after the panel's settings.
+    constexpr int kEnhancedTable = kSettingCount;
+
+    bool Opens(const std::string& line, const char* key) {
+      const std::string header = std::string("[settings.") + key + "]";
+      return line.compare(0, header.size(), header) == 0;
+    }
+
     // The setting whose table a "[...]" line opens, -1 for any other table ([settings.Grade.choices] included).
     int Table(const std::string& line) {
       for (int i = 0; i < kSettingCount; ++i) {
-        const std::string header = std::string("[settings.") + kSettingInfo[i].key + "]";
-        if (line.compare(0, header.size(), header) == 0) return i;
+        if (Opens(line, kSettingInfo[i].key)) return i;
       }
-      return -1;
+      return Opens(line, kEnhancedKey) ? kEnhancedTable : -1;
     }
 
     // The text after `<name> =` when the line assigns `name`, else null.
@@ -66,14 +73,42 @@ namespace enhanced {
     }
 
     std::string Formatted(int index) {
-      const SettingInfo& info = kSettingInfo[index];
-      const float value = GetSetting(g_settings, index);
-      if (info.kind == Kind::Toggle) return value != 0.0f ? "true" : "false";
-      if (info.kind == Kind::Choice) return std::string("\"") + info.names[static_cast<int>(value)] + "\"";
-      char text[32];
-      std::snprintf(text, sizeof(text), "%.2f", value);
-      return text;
+      if (index == kEnhancedTable) return g_enhanced ? "true" : "false";
+      return FormatSetting(g_chosen, index);
     }
+  }
+
+  std::string FormatSetting(const Settings& settings, int index) {
+    const SettingInfo& info = kSettingInfo[index];
+    const float value = GetSetting(settings, index);
+    if (info.kind == Kind::Toggle) return value != 0.0f ? "true" : "false";
+    if (info.kind == Kind::Choice) return std::string("\"") + info.names[static_cast<int>(value)] + "\"";
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.2f", value);
+    return text;
+  }
+
+  bool ParseSetting(int index, const char* text, float& value) {
+    const SettingInfo& info = kSettingInfo[index];
+    if (info.kind == Kind::Amount) {
+      char* end = nullptr;
+      value = static_cast<float>(std::strtod(text, &end));
+      return end != text;
+    }
+    if (info.kind == Kind::Toggle) {
+      if (std::strncmp(text, "true", 4) == 0) value = 1.0f;
+      else if (std::strncmp(text, "false", 5) == 0) value = 0.0f;
+      else return false;
+      return true;
+    }
+    for (int choice = 0; choice < info.count; ++choice) {
+      const std::size_t length = std::strlen(info.names[choice]);
+      if (text[0] == '"' && std::strncmp(text + 1, info.names[choice], length) == 0 && text[1 + length] == '"') {
+        value = static_cast<float>(choice);
+        return true;
+      }
+    }
+    return false;
   }
 
   bool DefaultSettings(Settings& settings) {
@@ -85,24 +120,33 @@ namespace enhanced {
         table = Table(line);
         continue;
       }
-      const char* text = table < 0 ? nullptr : Assigned(line, "default");
+      const char* text = table < 0 || table == kEnhancedTable ? nullptr : Assigned(line, "default");
       if (!text) continue;
-      const SettingInfo& info = kSettingInfo[table];
       float value = 0.0f;
-      if (info.kind == Kind::Amount) {
-        value = static_cast<float>(std::atof(text));
-      } else if (info.kind == Kind::Toggle) {
-        value = std::strncmp(text, "true", 4) == 0 ? 1.0f : 0.0f;
-      } else {
-        for (int choice = 0; choice < info.count; ++choice) {
-          const std::size_t length = std::strlen(info.names[choice]);
-          if (text[0] == '"' && std::strncmp(text + 1, info.names[choice], length) == 0 && text[1 + length] == '"') value = static_cast<float>(choice);
-        }
-      }
+      ParseSetting(table, text, value);
       SetSetting(settings, table, value);
       ++found;
     }
     return found == kSettingCount;
+  }
+
+  bool ReadEnhanced() {
+    std::vector<std::string> lines;
+    if (!ReadLines(FilePath(), lines)) return true;
+    int table = -1;
+    bool enhanced = true;  // a file from before the switch: the enhanced picture, as before
+    for (const std::string& line : lines) {
+      if (!line.empty() && line[0] == '[') {
+        table = Table(line);
+        continue;
+      }
+      if (table != kEnhancedTable) continue;
+      const char* text = Assigned(line, "value");
+      if (!text) text = Assigned(line, "default");
+      if (text) enhanced = std::strncmp(text, "false", 5) != 0;
+      if (Assigned(line, "value")) break;  // `value` comes after `default` and wins
+    }
+    return enhanced;
   }
 
   bool SaveSettings() {
@@ -111,9 +155,11 @@ namespace enhanced {
     if (!ReadLines(path, lines)) return false;
     std::string output;
     int table = -1;
+    bool enhancedFound = false;
     // Every line is written whole, so the file ends with a line break whether or not it did.
     for (const std::string& line : lines) {
       if (!line.empty() && line[0] == '[') table = Table(line);
+      if (table == kEnhancedTable) enhancedFound = true;
       if (table >= 0 && Assigned(line, "value")) continue;  // replaced below
       output += line;
       output += '\n';
@@ -122,6 +168,12 @@ namespace enhanced {
         if (line.back() == '\r') output += '\r';
         output += '\n';
       }
+    }
+    // A settings file from before the switch existed gets its table, as plugin.toml declares it.
+    if (!enhancedFound) {
+      output += "\n[settings.Enhanced]\ntype = \"bool\"\nlabel = \"Enhanced graphics\"\ndefault = true\nvalue = ";
+      output += Formatted(kEnhancedTable);
+      output += '\n';
     }
     // Written beside the file, then swapped in: the file is never seen half written.
     const std::string temporary = path + ".tmp";

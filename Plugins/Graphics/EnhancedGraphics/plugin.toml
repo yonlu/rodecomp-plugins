@@ -1,8 +1,14 @@
 name = "EnhancedGraphics"
 category = "Graphics"
-version = "3.1.0"
-description = "Modern rendering for the DirectX 9 and DirectX 12 renderers: colour grading, weather and time-of-day looks, sharpening, light diffusion (bloom), camera motion blur, a tilt-shift lens, a grey screen when dead, real-time shadows of the ground, buildings, trees and characters, water with depth, reflections and shore foam, and smoother map and monster animations. The interface is never affected. A balanced look is on by default; type /graphics in the chat to change every setting while playing."
+version = "3.2.0"
+description = "Modern rendering for the DirectX 9 and DirectX 12 renderers: colour grading, weather and time-of-day looks, sharpening, light diffusion (bloom), camera motion blur, a tilt-shift lens, a grey screen when dead, real-time shadows of the ground, buildings, trees and characters, water with depth, reflections and shore foam, and smoother map and monster animations. The interface is never affected. A balanced look is on by default; type /graphics in the chat, or open Graphics > Advanced in the game settings, to change every setting while playing, switch back to the classic look, or save your own presets."
 libs = ["d3d9.lib", "d3d12.lib", "d3dcompiler.lib", "winmm.lib"]
+
+[settings.Enhanced]
+type = "bool"
+label = "Enhanced graphics"
+description = "Off shows the game's classic picture with every effect below turned off, without losing your values; on uses them. Also in the game settings, on the Graphics page. On by default."
+default = true
 
 [settings.Sharpen]
 type = "float"
