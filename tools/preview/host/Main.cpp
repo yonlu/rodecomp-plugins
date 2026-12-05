@@ -108,6 +108,8 @@ namespace {
       }
     } else if (std::sscanf(line.c_str(), "!job %d", &x) == 1) {
       SetJob(x);
+    } else if (line == "!talents") {
+      SampleTalents();
     } else if (std::sscanf(line.c_str(), "!move %d %d", &x, &y) == 2) {
       g_mouseX = x;
       g_mouseY = y;
@@ -133,7 +135,7 @@ namespace {
         Sleep(16);
       }
     } else {
-      Log("preview: unknown line \"%s\" (!job N, !move X Y, !click X Y, !rclick X Y, !drag X Y X Y, !wait MS, or a chat line)", line.c_str());
+      Log("preview: unknown line \"%s\" (!job N, !talents, !move X Y, !click X Y, !rclick X Y, !drag X Y X Y, !wait MS, or a chat line)", line.c_str());
     }
   }
 

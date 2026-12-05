@@ -27,6 +27,7 @@
 #include "Utility/Lexicon/LexiconBoundary.h"
 #include "Yufa/AuraLoot/AuraLootConfig.h"
 #include "Yufa/AuraLoot/AuraLootWnd.h"
+#include "Yufa/Talent/TalentData.h"
 #include "Yufa/Talent/TalentWnd.h"
 
 #include <windows.h>
@@ -418,6 +419,14 @@ namespace preview {
     Guarded("changing job", [&] { g_session.SetJob(job); });
   }
 
+  void SampleTalents() {
+    Guarded("sample talents", [&] {
+      const talents::LineState lines[] = {{1, false, 20, 12}, {3, false, 6, 0}, {4, true, 0, 0}};
+      const talents::Entry entries[] = {{1101, 3}, {1102, 3}, {1103, 3}, {1104, 1}, {1201, 2}};
+      talents::StateChanged(talents::SetState(lines, 3, entries, 5).treesChanged);
+    });
+  }
+
   void RunChatLine(const char* text) {
     Guarded(text, [&] {
       int talkType = 0;
@@ -543,9 +552,10 @@ bool CConnection::Send(int bytes, const void* data) {
 }
 
 // The skill descriptions' file watch (rodecomp/Source/Yufa/Skill), which UIWindowMgr::UpdateFrameWindows calls every
-// frame: the preview has no skill descriptions to watch.
+// frame, and is told when the talents change: the preview has no skill descriptions.
 namespace skilltext {
   void WatchFiles() {}
+  void TalentsChanged() {}
 }
 
 // An item's icon (rodecomp/Source/UI/Shop/ItemDrawing.cpp), whose path the game's session finds from the item

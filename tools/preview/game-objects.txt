@@ -34,6 +34,7 @@ Source/Render/Primitives/RenderPrimitive
 
 # Controls
 Source/UI/Buttons/UIButton
+Source/UI/Buttons/UIBasicButton
 Source/UI/Buttons/UIBitmapButton
 Source/UI/Buttons/UIBmpRadioBtn
 Source/UI/Buttons/UITextButton
@@ -120,6 +121,7 @@ Source/Utility/Threading/NSyncObject
 Source/Yufa/Talent/*
 Source/Yufa/AuraLoot/AuraLootConfig
 Source/Yufa/AuraLoot/AuraLootWnd
+Source/Yufa/UI/Skin
 Source/Contents/Items/ItemDescription
 Source/Yufa/Text/*
 ThirdParty/lua/src/*

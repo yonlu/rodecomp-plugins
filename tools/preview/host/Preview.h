@@ -76,6 +76,9 @@ namespace preview {
   bool StartGame();
   void RunChatLine(const char* text);
   void SetJob(int job);
+  // A talent state as the server would send it to a Knight: the Swordman and Knight lines with some ranks, the
+  // Crusader line locked.
+  void SampleTalents();
   // The code page of the game's texts (g_textCodePage), for the preview's own input and output of them.
   unsigned TextCodePage();
   // One step of the game's input: the cursor in screen pixels and what each button did since the last step
