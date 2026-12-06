@@ -1,5 +1,5 @@
-// The player's settings: read from plugins\EnhancedGraphics.toml in RoPlugin_Init, then changed live by the in-game
-// panel (Panel.h), which writes them back to that file. Every module reads g_settings each frame: the player's chosen
+// The player's settings: read from plugins\EnhancedGraphics.toml in RoPlugin_Init, then changed live in the game's
+// settings window (Section.h), which writes them back to that file. Every module reads g_settings each frame: the player's chosen
 // values (g_chosen) while enhanced graphics are on, the game's own picture (a default Settings) while they are off.
 #ifndef RAGEXE_PLUGIN_ENHANCEDGRAPHICS_SETTINGS_H
 #define RAGEXE_PLUGIN_ENHANCEDGRAPHICS_SETTINGS_H
@@ -12,7 +12,7 @@ struct RoHostApi;
 
 namespace enhanced {
   constexpr const char* kName = "EnhancedGraphics";
-  // [settings.Enhanced]: the switch between the classic and the enhanced picture (not a panel row of kSettingInfo).
+  // [settings.Enhanced]: the switch between the classic and the enhanced picture (not one of kSettingInfo).
   constexpr const char* kEnhancedKey = "Enhanced";
 
   enum class Grade { Off, Cinematic, Vivid, Warm, Cold, Noir, Vintage };
@@ -43,17 +43,17 @@ namespace enhanced {
     bool Bloom() const;
   };
 
-  // The settings as a list, in plugin.toml order: what the panel shows and the settings file stores.
+  // The settings as a list, in plugin.toml order: what the settings window shows and the settings file stores.
   enum class Kind { Amount, Choice, Toggle };
   struct SettingInfo {
     const char* key;            // [settings.<key>] in plugin.toml
-    talents::lang::Text label;  // in the panel, in the client's language (Yufa's talents::lang)
+    talents::lang::Text label;  // in the settings window, in the client's language (Yufa's talents::lang)
     Kind kind;
     float max;                  // Amount: 0..max in `step`s
     float step;
     const char* const* names;   // Choice: the stored names
     int count;
-    const talents::lang::Text* choices;  // Choice: what the panel shows for each name
+    const talents::lang::Text* choices;  // Choice: what the settings window shows for each name
   };
   constexpr int kSettingCount = 15;
   extern const SettingInfo kSettingInfo[kSettingCount];
@@ -63,7 +63,7 @@ namespace enhanced {
 
   // What the modules draw with. Changed only through ApplyChosen.
   extern Settings g_settings;
-  // The player's values, edited by the panel and stored in the settings file.
+  // The player's values, edited in the settings window and stored in the settings file.
   extern Settings g_chosen;
   // The Enhanced setting: false draws the game's classic picture whatever g_chosen holds.
   extern bool g_enhanced;

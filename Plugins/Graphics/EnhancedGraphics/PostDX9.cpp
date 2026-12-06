@@ -145,7 +145,7 @@ namespace enhanced {
         g_host->Log("%s: Direct3D 9 post-processing ready", kName);
       }
       if (g_state.revision != g_settingsRevision) {
-        // The settings changed in the panel: the colour transforms are functions of them.
+        // The settings changed in the settings window: the colour transforms are functions of them.
         g_state.revision = g_settingsRevision;
         Release(g_state.luts[0]);
         Release(g_state.luts[1]);

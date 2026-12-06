@@ -1,4 +1,4 @@
-// Presets of the /graphics panel: a few built-in looks, then the ones the player saved under a name of their own.
+// Presets of the plugin's settings (Section.h): a few built-in looks, then the ones the player saved under a name of their own.
 // The player's presets live in plugins\EnhancedGraphics-presets.txt, next to the settings file, in UTF-8 so the file
 // can be edited by hand:
 //   [My preset]
@@ -16,7 +16,7 @@
 namespace enhanced::presets {
   // Built-in presets first, then the player's, in the order they were saved. Reads the file the first time.
   int Count();
-  // The name in the client's code page, as the panel draws it.
+  // The name in the client's code page, as the settings window draws it.
   const char* Name(int index);
   bool BuiltIn(int index);
   const Settings& Values(int index);

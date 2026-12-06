@@ -16,6 +16,8 @@ namespace preview {
     // build/preview: settings.txt, status.txt (the watcher's build state), and what the preview remembers.
     std::string stateDir;
     std::string shot;
+    // A picture drawn under the windows in place of the plain backdrop: a 24 or 32-bit .bmp of the screen's size.
+    std::string backdrop;
     std::vector<std::string> run;
     bool replace = false;
     int width = 1024;
@@ -79,6 +81,10 @@ namespace preview {
   // A talent state as the server would send it to a Knight: the Swordman and Knight lines with some ranks, the
   // Crusader line locked.
   void SampleTalents();
+  // What the server tells the boss mechanics' screen texts (cast bars, banners, the enrage countdown): 1 a cast,
+  // 2 a cast that damage interrupts with a banner and the countdown, 3 that cast interrupted, 4 two casts of one
+  // name at once (told as one row) with a third in its last moments and a banner, 5 the two going off.
+  void SampleBoss(int step);
   // The code page of the game's texts (g_textCodePage), for the preview's own input and output of them.
   unsigned TextCodePage();
   // One step of the game's input: the cursor in screen pixels and what each button did since the last step

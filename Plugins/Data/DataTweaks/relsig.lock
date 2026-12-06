@@ -24,7 +24,7 @@
 ?IsHomunAid@CSession@@QBEHI@Z 1d1bc46ba2941fa8
 ?IsInvisible@@YA_NI@Z 8d84483f5e8e4e54
 ?IsMercenaryAid@CSession@@QBEHI@Z aef8abfba0481b6a
-?IsSupportSkill@@YA_NH@Z f9d12ae58821a81b
+?IsSupportSkill@@YA_NH@Z 172085fd896b5cd9
 ?Load@CItemInfoMgr@@QAE_NXZ 00309cd67295b41a
 ?Load@GrannyAnimationLibrary@@QAE_NPBDHH@Z cd25a50735ab36d6
 ?Load@LuaScript@@QAE_NPBD_N1@Z f821f5cc10c0680a

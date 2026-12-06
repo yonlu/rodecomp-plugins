@@ -27,6 +27,7 @@ names of private members and the start values of globals are read from its Ragex
                      (!job N, !move X Y, !click X Y, !rclick X Y, !drag X Y X Y, !wait MS); default: the plugin's Command
     --set KEY=VALUE  a setting of the plugin other than its default (repeatable)
     --screen WxH     size of the game's screen (default 1024x768)
+    --backdrop FILE  a .bmp of the screen's size drawn under the windows, to see them over a capture of the game
     --job N          the character's job id (default 7, Knight)
 """
 
@@ -415,6 +416,7 @@ def main():
                                                                    "!move X Y, !click X Y, !rclick X Y, !wait MS")
     parser.add_argument("--set", action="append", default=[], dest="settings", metavar="KEY=VALUE")
     parser.add_argument("--screen", default="1024x768", help="size of the game's screen (default 1024x768)")
+    parser.add_argument("--backdrop", help="a 24 or 32-bit .bmp of the screen's size, drawn under the windows (a capture of the game)")
     parser.add_argument("--job", type=int, default=7, help="the character's job id (default 7, Knight)")
     args = parser.parse_args()
 
@@ -432,6 +434,8 @@ def main():
     def launch(extra=()):
         command = [str(builder.exe), "--plugin", builder.plugin.name, "--plugin-dir", str(builder.plugin.directory),
                    "--state", str(builder.out), "--screen", args.screen, "--job", str(args.job), *extra]
+        if args.backdrop:
+            command += ["--backdrop", str(Path(args.backdrop).resolve())]
         for line in lines:
             if line:
                 command += ["--run", line]

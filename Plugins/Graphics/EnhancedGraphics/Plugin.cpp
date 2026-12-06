@@ -1,9 +1,10 @@
 // Rendering upgrades for the DirectX 9 renderer and RendererDX12's DirectX 12 renderer.
 // This file reads the settings and installs the modules. Every module is installed whatever the settings are, and
-// reads them each frame: the in-game panel (/graphics) turns each effect on and off while the game runs.
-//   Panel            CSession::GetTalkType: /graphics opens the settings panel, which saves to the settings file;
-//                    GameSettingsUI::CUIGraphicsPage::OnCreate: the Enhanced switch and an Advanced button in the game
-//                    settings' Graphics page. Presets: built-in looks and the player's own (plugins\EnhancedGraphics-presets.txt)
+// reads them each frame: the plugin's section of the game's settings window turns each effect on and off while the
+// game runs.
+//   Section          settingswnd::RegisterWindow: the section "Gráficos aprimorados" of Yufa's settings window, which
+//                    saves to the settings file; CSession::GetTalkType: /graphics opens the window there. Presets:
+//                    built-in looks and the player's own (plugins\EnhancedGraphics-presets.txt)
 //   WorldFrame       CView::Render: scopes the world, measures the frame (FrameState) for post-processing
 //   PostDX9/PostDX12 post-processing passes (PassConstants, Shaders, ColorLut) before the interface is drawn
 //   WorldSubmit      CRenderer::Submit, shared by Shadows and Water
@@ -16,9 +17,9 @@
 #include "RoPlugin.h"
 
 #include "Animation.h"
-#include "Panel.h"
 #include "Post.h"
 #include "RainOcclusion.h"
+#include "Section.h"
 #include "Settings.h"
 #include "Shadows.h"
 #include "SpriteInterpolation.h"
@@ -36,5 +37,5 @@ RO_PLUGIN_EXPORT bool RoPlugin_Init(const RoHostApi* host) {
   LogSettings();
   return InstallWorldFrame(host) && InstallPostDX9(host) && InstallWorldSubmit(host) && InstallShadows(host) && InstallWater(host) &&
          InstallRainOcclusion(host) && InstallAnimation(host) && InstallSpriteInterpolation(host) &&
-         InstallPanel(host);
+         InstallSection(host);
 }

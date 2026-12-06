@@ -35,7 +35,7 @@ namespace enhanced {
       void RenderDetour() {
         const int backend = Backend();
         g_inWorld = backend == RENDER_BACKEND_DX9 || backend == kBackendDX12;
-        // Read each frame: the panel turns effects on and off while the game runs.
+        // Read each frame: the settings window turns effects on and off while the game runs.
         const bool post = g_inWorld && g_settings.PostProcessing();
         if (post) {
           MeasureFrame(*this);

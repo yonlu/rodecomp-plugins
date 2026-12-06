@@ -110,6 +110,8 @@ namespace {
       SetJob(x);
     } else if (line == "!talents") {
       SampleTalents();
+    } else if (std::sscanf(line.c_str(), "!boss %d", &x) == 1) {
+      SampleBoss(x);
     } else if (std::sscanf(line.c_str(), "!move %d %d", &x, &y) == 2) {
       g_mouseX = x;
       g_mouseY = y;
@@ -176,8 +178,43 @@ namespace {
     }
   }
 
+  // The picture of --backdrop, as the screen's pixels; empty without one, or when it is not a plain .bmp of the
+  // screen's size.
+  std::vector<unsigned> g_backdrop;
+
+  void LoadBackdrop() {
+    FILE* in = g_options.backdrop.empty() ? nullptr : std::fopen(g_options.backdrop.c_str(), "rb");
+    if (in == nullptr) {
+      return;
+    }
+    BITMAPFILEHEADER file = {};
+    BITMAPINFOHEADER info = {};
+    const bool read = std::fread(&file, sizeof(file), 1, in) == 1 && std::fread(&info, sizeof(info), 1, in) == 1;
+    const int bytes = info.biBitCount / 8;
+    const bool flipped = info.biHeight > 0;
+    const int height = flipped ? info.biHeight : -info.biHeight;
+    if (read && file.bfType == 0x4D42 && info.biCompression == BI_RGB && (bytes == 3 || bytes == 4) && info.biWidth == g_options.width &&
+        height == g_options.height) {
+      const std::size_t stride = (static_cast<std::size_t>(info.biWidth) * bytes + 3) & ~std::size_t{3};
+      std::vector<unsigned char> row(stride);
+      g_backdrop.assign(g_screen.size(), kBackdrop);
+      std::fseek(in, static_cast<long>(file.bfOffBits), SEEK_SET);
+      for (int line = 0; line < height && std::fread(row.data(), 1, stride, in) == stride; ++line) {
+        unsigned* out = g_backdrop.data() + static_cast<std::size_t>(flipped ? height - 1 - line : line) * info.biWidth;
+        for (int x = 0; x < info.biWidth; ++x) {
+          out[x] = row[x * bytes] | (row[x * bytes + 1] << 8) | (row[x * bytes + 2] << 16);
+        }
+      }
+    }
+    std::fclose(in);
+  }
+
   void Draw() {
-    std::fill(g_screen.begin(), g_screen.end(), kBackdrop);
+    if (g_backdrop.size() == g_screen.size()) {
+      g_screen = g_backdrop;
+    } else {
+      std::fill(g_screen.begin(), g_screen.end(), kBackdrop);
+    }
     DrawScreen(g_screen.data(), g_options.width, g_options.height);
   }
 
@@ -506,6 +543,8 @@ namespace {
         g_options.stateDir = Narrow(arguments[++index]);
       } else if (name == L"--shot") {
         g_options.shot = Narrow(arguments[++index]);
+      } else if (name == L"--backdrop") {
+        g_options.backdrop = Narrow(arguments[++index]);
       } else if (name == L"--run") {
         g_options.run.push_back(Narrow(arguments[++index]));
       } else if (name == L"--job") {
@@ -533,6 +572,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     return 2;
   }
   g_screen.assign(static_cast<std::size_t>(g_options.width) * g_options.height, kBackdrop);
+  LoadBackdrop();
   bool started = false;
   try {
     started = StartGame();

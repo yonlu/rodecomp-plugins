@@ -337,7 +337,7 @@ namespace enhanced {
         g_host->Log("%s: Direct3D 12 post-processing ready", kName);
       }
       if (g_state.revision != g_settingsRevision) {
-        // The settings changed in the panel: the colour transforms are functions of them. A buffer still waiting to
+        // The settings changed in the settings window: the colour transforms are functions of them. A buffer still waiting to
         // be copied was never given to a command list, so replacing it is safe.
         g_state.revision = g_settingsRevision;
         if (!FillLutUpload(context.device)) return false;

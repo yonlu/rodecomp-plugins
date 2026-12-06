@@ -4,7 +4,7 @@
 ?AddChild@UIWindow@@QAEXPAV1@@Z 2911dab4c7887028
 ?Cell@ActionFrame@@QBEABUSpriteFrameCell@@I@Z a32c928625f999e4
 ?DrawTextAt@UIWindow@@QAEXHHPBDHHHIEE@Z 7bcefe6d1782c54d
-?EnsureWindow@UIWindowMgr@@QAEPAVUIWindow@@H@Z ee839eedfd543118
+?EnsureWindow@UIWindowMgr@@QAEPAVUIWindow@@H@Z 1a73681789d2a17b
 ?Exists@ResourceMgr@@QAE_NPBD@Z d6150b3b22f053ba
 ?Find@SpriteAtlas@@QAEPAVCTexture@@PBUSpriteRleImage@@PBIAAUSpriteAtlasRecord@@@Z 769212265f7498ab
 ?Frame@CActRes@@QBEABUActionFrame@@II@Z 14561c17ae5ff05d
@@ -22,7 +22,7 @@
 ?Load@ResourceMgr@@QAEPAVCRes@@PBD@Z 2f6c558d3fdfd254
 ?Load@ResourceMgr@@QAEPAVCRes@@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z db4477be62dd4bba
 ?LookupMessage@@YAPBDH@Z dc6e12be29c10a63
-?OnChangeState@CLoginMode@@UAEXH@Z 692148c5e7f40e8d
+?OnChangeState@CLoginMode@@UAEXH@Z 48b0002d49a9dc64
 ?OnCreate@UINewMakeCharWnd@@UAEXHH@Z 2157e98bdeb780b8
 ?Paint@UIBitmapButton@@UAEXXZ ca8f51991db21278
 ?Paint@UIDescriptRace@@UAEXXZ c1ec5a9655063de2

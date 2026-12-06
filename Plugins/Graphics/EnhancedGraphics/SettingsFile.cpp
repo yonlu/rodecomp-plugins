@@ -1,4 +1,4 @@
-// plugins\EnhancedGraphics.toml as the panel uses it: each [settings.<Key>] table has a `default` line and, when the
+// plugins\EnhancedGraphics.toml as the settings window uses it: each [settings.<Key>] table has a `default` line and, when the
 // player chose something else, a `value` line (RoPlugin.h). Only those lines are read and written; the rest of the
 // file is kept byte for byte.
 #include "Settings.h"
@@ -44,7 +44,7 @@ namespace enhanced {
       return true;
     }
 
-    // [settings.Enhanced]: Table's index for it, after the panel's settings.
+    // [settings.Enhanced]: Table's index for it, after the settings of kSettingInfo.
     constexpr int kEnhancedTable = kSettingCount;
 
     bool Opens(const std::string& line, const char* key) {

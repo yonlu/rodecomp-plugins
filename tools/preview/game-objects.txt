@@ -72,6 +72,10 @@ Source/Resource/Bitmap/TextureNames
 Source/Resource/Bitmap/BitmapResource
 Source/Resource/Bitmap/BitmapImage
 Source/Resource/Bitmap/SkinPalette
+# Sprites and their actions (monster pictures in the database window)
+Source/Resource/Sprites/ActionResource
+Source/Resource/Sprites/SpriteResource
+Source/Resource/Sprites/SpriteEncoding
 Source/Resource/Resource
 Source/Resource/ResourceMgr
 Source/Resource/ResourceAliases
@@ -121,7 +125,11 @@ Source/Utility/Threading/NSyncObject
 Source/Yufa/Talent/*
 Source/Yufa/AuraLoot/AuraLootConfig
 Source/Yufa/AuraLoot/AuraLootWnd
+Source/Yufa/Database/*
+Source/Yufa/Boss/BossHud
+Source/Yufa/Settings/*
 Source/Yufa/UI/Skin
+Source/Script/LuaInstance
 Source/Contents/Items/ItemDescription
 Source/Yufa/Text/*
 ThirdParty/lua/src/*
