@@ -1,6 +1,6 @@
 name = "EnhancedGraphics"
 category = "Graphics"
-version = "3.3.0"
+version = "3.3.1"
 description = "Modern rendering for the DirectX 9 and DirectX 12 renderers: colour grading, weather and time-of-day looks, sharpening, light diffusion (bloom), camera motion blur, a tilt-shift lens, a grey screen when dead, real-time shadows of the ground, buildings, trees and characters, water with depth, reflections and shore foam, and smoother map and monster animations. The interface is never affected. A balanced look is on by default; open Graphics > Enhanced graphics in the game settings (or type /graphics in the chat) to change every setting while playing, switch back to the classic look, or save your own presets."
 libs = ["d3d9.lib", "d3d12.lib", "d3dcompiler.lib", "user32.lib", "winmm.lib"]
 
@@ -49,7 +49,7 @@ step = 0.05
 [settings.TiltShift]
 type = "float"
 label = "Tilt-shift"
-description = "A lens focused on the row of ground your character stands in: what is further up or down the map goes out of focus, so the world looks like a miniature. Trees and buildings beside you stay sharp from foot to top. 0 is off. DirectX 12 places everything by the ground under it."
+description = "A lens focused on the row of ground your character stands in: what is further up or down the map goes out of focus, so the world looks like a miniature. Trees and buildings beside you stay sharp from foot to top, and so do quest markers, emotions and damage numbers wherever they are. 0 is off. DirectX 12 places everything by the ground under it."
 default = 0.0
 min = 0.0
 max = 1.0

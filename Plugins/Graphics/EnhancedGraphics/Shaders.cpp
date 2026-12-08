@@ -97,11 +97,20 @@ float ViewDepth(float2 uv) {
   if (k[9].w > 0.0) return k[8].w / max(1.0 - SceneZ(uv) / k[9].w, 0.000001);
   return rcp(max(dot(float3(uv, 1), float3(k[4].w, k[5].w, k[6].w)), 1.0 / 1500.0));
 }
+// What the game draws over the scene rather than in it: quest markers, emotions, damage numbers and the other message
+// effects have a flat depth (CRenderObject::PrepareSprite with render.flatDepth), the same near value whatever they
+// float over, so walls and trees never hide them. It lands at the projection's near offset (k[8].w); nothing of the
+// world comes that close to the camera. The depth says nothing about where they are, so they are never blurred.
+bool Overlay(float depth) {
+  return k[9].w > 0.0 && depth < k[8].w * 1.5;
+}
 // The blur radius in pixels of what is drawn at uv, `depth` from the camera. The lens is focused on an upright plane
 // through the player, across the view: what counts is how far along the ground a thing is before or behind that
 // plane (k[10]), not its distance from the camera, which changes with its height. A tree beside the player is sharp
-// from foot to top. Nothing within a slab around the plane, then growing with the distance from it.
+// from foot to top. Nothing within a slab around the plane, then growing with the distance from it. An overlay is
+// in focus: it is not blurred and does not spread over what is around it.
 float Confusion(float2 uv, float depth) {
+  if (Overlay(depth)) return 0.0;
   float along = depth * dot(float3(uv, 1), k[10].xyz) + k[10].w;
   float off = max(abs(along) / k[2].w - 0.10, 0.0);
   return min(off * 0.05, 0.022) * k[0].w * k[2].z;
