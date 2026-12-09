@@ -133,3 +133,10 @@ Source/Script/LuaInstance
 Source/Contents/Items/ItemDescription
 Source/Yufa/Text/*
 ThirdParty/lua/src/*
+
+# The inventory window (!inventory)
+Source/UI/Items/UIItemWindows
+Source/Yufa/UI/InventoryTabs
+Source/UI/Window/UIResizer
+Source/Contents/Messenger/ClientMessenger
+Source/Contents/UserData/NormalItemSlots

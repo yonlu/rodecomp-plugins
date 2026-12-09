@@ -18,6 +18,9 @@
 #include "Network/TextEncoding.h"
 #include "Render/DeviceContext/DCBitmap.h"
 #include "Render/Renderer.h"
+#include "Resource/Bitmap/BitmapResource.h"
+#include "Resource/Bitmap/TextureNames.h"
+#include "Resource/ResourceMgr.h"
 #include "Resource/Sprites/ActionResource.h"
 #include "Resource/Sprites/SpriteResource.h"
 #include "Script/LuaScript.h"
@@ -528,6 +531,10 @@ namespace preview {
     });
   }
 
+  void OpenInventory() {
+    Guarded("open the inventory", [] { g_windowMgr.EnsureWindow(WID_ITEMWND); });
+  }
+
   void SampleBoss(int step) {
     Guarded("sample boss texts", [&] {
       // Texts as the server sends them: in the client's code page.
@@ -949,6 +956,15 @@ bool CSession::IsNpcJob(int job) const {
   return (job >= 45 && job < 1000) || (job >= 10001 && job <= 19998);
 }
 
+// The inventory window (!inventory) asks the session what the character carries: nothing, in the preview.
+int CSession::CountDistinctCostumeItems() const {
+  return 0;
+}
+
+int CSession::CountDistinctEquippedItems() const {
+  return 0;
+}
+
 // The connection to the server, which the preview does not start (Network/Connection is not among its objects, so
 // these are the only definitions): what a window sends is written under the screen. The aura loot settings
 // (CZ_AURALOOT_CONFIG) are answered as Projeto Yufa's server answers them, with the same settings
@@ -1008,4 +1024,9 @@ namespace skilltext {
 void UIWindow::DrawItemIconFromId(int x, int y, const char*, unsigned char) {
   this->FillRegion(x + 2, y + 2, 20, 20, 0xC8C8C8);
   this->DrawRectOutline(x + 2, y + 2, 20, 20, 0x969696);
+}
+
+// An empty item slot of the inventory, from the same unit: the game's own bitmap.
+void UIWindow::DrawItemSlotFrame(int x, int y) {
+  this->DrawBitmap(x, y, static_cast<CBitmapRes*>(ResourceMgr::Instance().Load(Resolve("\xC0\xAF\xC0\xFA\xC0\xCE\xC5\xCD\xC6\xE4\xC0\xCC\xBD\xBA\\basic_interface\\itemwin_mid.bmp"))), false);
 }
