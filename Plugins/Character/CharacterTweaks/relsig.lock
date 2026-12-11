@@ -49,15 +49,15 @@
 ?Render@CPc@@UAEXH@Z 8ce4a2e1ee0fdf32
 ?Send@CConnection@@QAE_NHPBX@Z 56fc1ea0d0e5dff4
 ?SendMsg@CGameActor@@UAEXPAVCGameObject@@_J111111@Z 92362dd1df074007
-?SendMsg@CGameMode@@UAEHHHHHH@Z 754a806ea5c85235
+?SendMsg@CGameMode@@UAEHHHHHH@Z 5d61c19bd0edd6cc
 ?SendNotice@UIWindowMgr@@QAEHHHHHHH@Z f40d48c42d1f50fd
 ?SetClairvoyance@CGameMode@@QAEXE@Z 21932bafca99dbb8
 ?SetSprShield@CPc@@UAEXH@Z 37ad037ca996cca6
 ?SetSprWeapon@CPc@@UAEXHH@Z 534b1c48cdb16bd3
-?SpawnMovingActor@CGameMode@@QAEXEIIFFFHFF_JFIFFFFFFHFFHEEPBEEEFFHHEV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@F@Z 30e20e915c62d2e4
-?SpawnStandingActor@CGameMode@@QAEXEIIFFFHFF_JFFFFFFFHFFHEEPBEEEFFHHEV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@F@Z d96319b6bfd3189b
-?SpawnStateActor@CGameMode@@QAEXEIIFFFHFF_JFFFFFFFHFFHEEPBEEEEFFHHEV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@F@Z 730c2680dda5da85
-?Update@CGameMode@@UAEXXZ 6110a01cb4f4555c
+?SpawnMovingActor@CGameMode@@QAEXEIIFFFHFF_JFIFFFFFFHFFHEEPBEEEFFHHEV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@F@Z 3ee74083a99ec50f
+?SpawnStandingActor@CGameMode@@QAEXEIIFFFHFF_JFFFFFFFHFFHEEPBEEEFFHHEV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@F@Z 213e90e4ba365c5b
+?SpawnStateActor@CGameMode@@QAEXEIIFFFHFF_JFFFFFFFHFFHEEPBEEEEFFHHEV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@F@Z 51fd8803c0218137
+?Update@CGameMode@@UAEXXZ 049c400fa04ff758
 # source fd8e35b92f9cfa98
 @ ??$?0$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_Zero_then_variadic_args_t@1@@Z 27115b73df51de7c
 @ ??$?0V?$allocator@D@std@@$$V@?$_Compressed_pair@V?$allocator@D@std@@V?$_String_val@U?$_Simple_types@D@std@@@2@$00@std@@QAE@U_One_then_variadic_args_t@1@$$QAV?$allocator@D@1@@Z 489ac091883789ae

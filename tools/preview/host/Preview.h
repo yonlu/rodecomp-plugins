@@ -85,6 +85,8 @@ namespace preview {
   // 2 a cast that damage interrupts with a banner and the countdown, 3 that cast interrupted, 4 two casts of one
   // name at once (told as one row) with a third in its last moments and a banner, 5 the two going off.
   void SampleBoss(int step);
+  // The FPS and ping window (Yufa/PerfHud) with sample numbers, in look `style`, with its graph or not.
+  void SamplePerf(int style, bool graph);
   // Opens the inventory window (UIItemWnd), empty: its frame, side tabs and buttons.
   void OpenInventory();
   // The code page of the game's texts (g_textCodePage), for the preview's own input and output of them.

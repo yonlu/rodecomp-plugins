@@ -112,6 +112,8 @@ namespace {
       SampleTalents();
     } else if (std::sscanf(line.c_str(), "!boss %d", &x) == 1) {
       SampleBoss(x);
+    } else if (std::sscanf(line.c_str(), "!perf %d %d", &x, &y) >= 1) {
+      SamplePerf(x, y != 0);
     } else if (line == "!inventory") {
       OpenInventory();
     } else if (std::sscanf(line.c_str(), "!move %d %d", &x, &y) == 2) {
@@ -139,7 +141,7 @@ namespace {
         Sleep(16);
       }
     } else {
-      Log("preview: unknown line \"%s\" (!job N, !talents, !boss N, !inventory, !move X Y, !click X Y, !rclick X Y, !drag X Y X Y, !wait MS, or a chat line)", line.c_str());
+      Log("preview: unknown line \"%s\" (!job N, !talents, !boss N, !perf STYLE GRAPH, !inventory, !move X Y, !click X Y, !rclick X Y, !drag X Y X Y, !wait MS, or a chat line)", line.c_str());
     }
   }
 

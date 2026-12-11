@@ -127,6 +127,7 @@ Source/Yufa/AuraLoot/AuraLootConfig
 Source/Yufa/AuraLoot/AuraLootWnd
 Source/Yufa/Database/*
 Source/Yufa/Boss/BossHud
+Source/Yufa/PerfHud/*
 Source/Yufa/Settings/*
 Source/Yufa/UI/Skin
 Source/Script/LuaInstance

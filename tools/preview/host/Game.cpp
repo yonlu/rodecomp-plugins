@@ -35,6 +35,7 @@
 #include "Yufa/AuraLoot/AuraLootWnd.h"
 #include "Yufa/Database/DatabaseData.h"
 #include "Yufa/Database/DatabaseWnd.h"
+#include "Yufa/PerfHud/PerfHud.h"
 #include "Yufa/Settings/SettingsWnd.h"
 #include "Yufa/Talent/TalentData.h"
 #include "Yufa/Talent/TalentWnd.h"
@@ -565,6 +566,10 @@ namespace preview {
         boss::hud::Clear();
       }
     });
+  }
+
+  void SamplePerf(int style, bool graph) {
+    Guarded("sample FPS and ping", [&] { perfhud::ShowSample(style, graph); });
   }
 
   void RunChatLine(const char* text) {
