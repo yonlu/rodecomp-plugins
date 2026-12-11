@@ -10,18 +10,25 @@
 #include "Contents/Ground/GroundGeometry.h"
 #include "Contents/World/World.h"
 #include "Resource/World/TerrainResource.h"
+#include "Yufa/Seamless/Seamless.h"
 
 #include <algorithm>
 #include <cfloat>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 namespace enhanced {
   namespace {
     constexpr int kTexelsPerCell = 4;  // a ground cell is 10 units: 2.5 units per texel, about 6 cm
+    constexpr int kMaxSeamlessNeighbors = 8;
+    constexpr std::chrono::microseconds kRainBuildBudget{1500};
 
-    struct State {
-      const GroundGeometry* ground = nullptr;  // the map the height map was built for
+    struct MapHeightCache {
+      std::uint64_t token = 0;
+      const GroundGeometry* ground = nullptr;
       const C3dAttr* terrain = nullptr;
       int columns = 0, rows = 0;               // ground cells
       int width = 0, height = 0;               // texels
@@ -30,14 +37,23 @@ namespace enhanced {
       bool water = false;
       int built = 0;                           // world.models[0, built) are in the map
       std::vector<float> heights;              // highest model surface per texel (smallest y); FLT_MAX: none
+    };
+
+    struct State {
+      std::unordered_map<std::uint64_t, MapHeightCache> maps;
+      std::uint64_t currentKey = 0;
       std::vector<vector3d> scratch;
     } g_state;
 
     void (CWorld::*g_onExitFrame)();
 
+    std::uint64_t RainKey(const GroundGeometry* ground, std::uint64_t seamlessToken) {
+      if (seamlessToken != 0) return seamlessToken;
+      return (1ULL << 63) | static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ground));
+    }
+
     // Lowers the texels under one triangle to its surface (top-down rasterisation, sampled at texel centres).
-    void AddTriangle(const vector3d& a, const vector3d& b, const vector3d& c) {
-      const State& s = g_state;
+    void AddTriangle(MapHeightCache& s, const vector3d& a, const vector3d& b, const vector3d& c) {
       const float inv = 1.0f / s.texel;
       const float ax = (a.x - s.originX) * inv, az = (a.z - s.originZ) * inv;
       const float bx = (b.x - s.originX) * inv, bz = (b.z - s.originZ) * inv;
@@ -51,7 +67,7 @@ namespace enhanced {
       const float scale = 1.0f / area;
       for (int z = z0; z <= z1; ++z) {
         const float pz = z + 0.5f;
-        float* row = &g_state.heights[static_cast<std::size_t>(z) * s.width];
+        float* row = &s.heights[static_cast<std::size_t>(z) * s.width];
         for (int x = x0; x <= x1; ++x) {
           const float px = x + 0.5f;
           const float wa = ((bx - px) * (cz - pz) - (bz - pz) * (cx - px)) * scale;
@@ -64,15 +80,71 @@ namespace enhanced {
       }
     }
 
-    void AddModel(C3dActor& model) {
-      VisitModelFaces(model, g_state.scratch, [](const C3dNode&, int, const vector3d& a, const vector3d& b, const vector3d& c) { AddTriangle(a, b, c); });
+    void AddModel(MapHeightCache& s, C3dActor& model) {
+      VisitModelFaces(model, g_state.scratch, [&](const C3dNode&, int, const vector3d& a, const vector3d& b, const vector3d& c) { AddTriangle(s, a, b, c); });
+    }
+
+    MapHeightCache* EnsureRainCache(CWorld& world, std::uint64_t token, std::chrono::microseconds budget) {
+      const GroundGeometry* ground = world.ground;
+      if (!ground || !world.terrain || ground->width <= 0 || ground->height <= 0) return nullptr;
+      MapHeightCache& s = g_state.maps[token];
+      if (s.token != token || s.ground != ground) {
+        s = MapHeightCache{};
+        s.token = token;
+        s.ground = ground;
+        s.columns = ground->width;
+        s.rows = ground->height;
+        s.width = s.columns * kTexelsPerCell;
+        s.height = s.rows * kTexelsPerCell;
+        s.texel = ground->cellSize / kTexelsPerCell;
+        // GroundBase::SpatialCell: column = floor(x / cellSize) + width / 2.
+        s.originX = -static_cast<float>(s.columns / 2) * ground->cellSize;
+        s.originZ = -static_cast<float>(s.rows / 2) * ground->cellSize;
+        // GroundGeometry::WaterLevel divides by these.
+        s.water = ground->waterColumns > 0 && ground->waterRows > 0 && s.columns >= ground->waterColumns && s.rows >= ground->waterRows;
+        s.heights.assign(static_cast<std::size_t>(s.width) * s.height, FLT_MAX);
+        s.built = 0;
+      }
+      s.terrain = world.terrain;
+      const int published = std::min(world.published, static_cast<int>(world.models.size()));
+      if (s.built < published) {
+        const auto start = std::chrono::steady_clock::now();
+        for (; s.built < published; ++s.built) {
+          if (C3dActor* model = world.models[s.built]) AddModel(s, *model);
+          if (budget.count() > 0 && std::chrono::steady_clock::now() - start >= budget) {
+            ++s.built;
+            break;
+          }
+        }
+      }
+      return &s;
+    }
+
+    bool SampleRainMap(const MapHeightCache& s, float x, float z, RainHit& hit) {
+      const float fx = (x - s.originX) / s.texel, fz = (z - s.originZ) / s.texel;
+      if (fx < 0.0f || fz < 0.0f || fx >= static_cast<float>(s.width) || fz >= static_cast<float>(s.height)) return false;
+      const int tx = static_cast<int>(fx), tz = static_cast<int>(fz);
+      hit.height = s.terrain->Height(x, z);
+      hit.surface = Surface::Ground;
+      if (s.water) {
+        // The game draws water over a cell whose ground is below the water level (BuildWaterPrimitive).
+        const int column = tx / kTexelsPerCell, row = tz / kTexelsPerCell;
+        const std::size_t index = static_cast<std::size_t>(column) + static_cast<std::size_t>(row) * s.columns;
+        if (index < s.ground->cells.size() && s.ground->cells[index].top) {
+          const float level = s.ground->WaterLevel(column, row);
+          if (hit.height > level) hit = {level, Surface::Water};
+        }
+      }
+      const float model = s.heights[static_cast<std::size_t>(tz) * s.width + tx];
+      if (model < hit.height) hit = {model, Surface::Model};
+      return true;
     }
 
     struct WorldHook : CWorld {
       // The map is being unloaded: its ground and models are about to be deleted.
       void OnExitFrameDetour() {
-        g_state.ground = nullptr;
-        g_state.terrain = nullptr;
+        g_state.maps.clear();
+        g_state.currentKey = 0;
         ForgetShadowWorld();
         ForgetSpriteInterpolation();
         (this->*g_onExitFrame)();
@@ -85,55 +157,53 @@ namespace enhanced {
   }
 
   void PrepareRainOcclusion(CWorld& world) {
-    State& s = g_state;
     const GroundGeometry* ground = world.ground;
     if (!ground || !world.terrain || ground->width <= 0 || ground->height <= 0) {
-      s.ground = nullptr;
-      s.terrain = nullptr;
+      g_state.currentKey = 0;
       return;
     }
-    if (s.ground != ground) {
-      s.ground = ground;
-      s.columns = ground->width;
-      s.rows = ground->height;
-      s.width = s.columns * kTexelsPerCell;
-      s.height = s.rows * kTexelsPerCell;
-      s.texel = ground->cellSize / kTexelsPerCell;
-      // GroundBase::SpatialCell: column = floor(x / cellSize) + width / 2.
-      s.originX = -static_cast<float>(s.columns / 2) * ground->cellSize;
-      s.originZ = -static_cast<float>(s.rows / 2) * ground->cellSize;
-      // GroundGeometry::WaterLevel divides by these.
-      s.water = ground->waterColumns > 0 && ground->waterRows > 0 && s.columns >= ground->waterColumns && s.rows >= ground->waterRows;
-      s.heights.assign(static_cast<std::size_t>(s.width) * s.height, FLT_MAX);
-      s.built = 0;
+    const std::uint64_t key = RainKey(ground, seamless::GroundToken(ground));
+    g_state.currentKey = key;
+    EnsureRainCache(world, key, kRainBuildBudget);
+
+    seamless::NeighborView neighbors[kMaxSeamlessNeighbors];
+    const int count = seamless::NeighborViews(neighbors, kMaxSeamlessNeighbors);
+    for (int i = 0; i < count; ++i) {
+      const seamless::NeighborView& n = neighbors[i];
+      if (!n.world || !n.world->ground) continue;
+      const std::uint64_t nKey = RainKey(n.world->ground, n.token);
+      auto found = g_state.maps.find(nKey);
+      const int nPub = std::min(n.world->published, static_cast<int>(n.world->models.size()));
+      if (found == g_state.maps.end() || found->second.built < nPub) {
+        EnsureRainCache(*n.world, nKey, kRainBuildBudget);
+        break;
+      }
     }
-    s.terrain = world.terrain;
-    // Models load on a worker thread; the game publishes them in order (CWorld::OnProcess), and only those are safe.
-    const int published = std::min(world.published, static_cast<int>(world.models.size()));
-    for (; s.built < published; ++s.built) {
-      if (C3dActor* model = world.models[s.built]) AddModel(*model);
+
+    for (auto it = g_state.maps.begin(); it != g_state.maps.end();) {
+      const bool live = it->first == key || (it->second.ground && seamless::GroundToken(it->second.ground) == it->first);
+      it = live ? std::next(it) : g_state.maps.erase(it);
     }
   }
 
   RainHit RainSurface(float x, float z) {
-    const State& s = g_state;
     RainHit hit{0.0f, Surface::Ground};
-    if (!s.ground) return hit;
-    hit.height = s.terrain->Height(x, z);
-    const float fx = (x - s.originX) / s.texel, fz = (z - s.originZ) / s.texel;
-    if (fx < 0.0f || fz < 0.0f || fx >= static_cast<float>(s.width) || fz >= static_cast<float>(s.height)) return hit;
-    const int tx = static_cast<int>(fx), tz = static_cast<int>(fz);
-    if (s.water) {
-      // The game draws water over a cell whose ground is below the water level (BuildWaterPrimitive).
-      const int column = tx / kTexelsPerCell, row = tz / kTexelsPerCell;
-      const std::size_t index = static_cast<std::size_t>(column) + static_cast<std::size_t>(row) * s.columns;
-      if (index < s.ground->cells.size() && s.ground->cells[index].top) {
-        const float level = s.ground->WaterLevel(column, row);
-        if (hit.height > level) hit = {level, Surface::Water};
+    auto found = g_state.maps.find(g_state.currentKey);
+    if (found == g_state.maps.end() || !found->second.ground) return hit;
+    if (SampleRainMap(found->second, x, z, hit)) return hit;
+
+    seamless::NeighborView neighbors[kMaxSeamlessNeighbors];
+    const int count = seamless::NeighborViews(neighbors, kMaxSeamlessNeighbors);
+    for (int i = 0; i < count; ++i) {
+      const seamless::NeighborView& n = neighbors[i];
+      if (!n.world || !n.world->ground) continue;
+      auto nFound = g_state.maps.find(RainKey(n.world->ground, n.token));
+      if (nFound != g_state.maps.end() && SampleRainMap(nFound->second, x - n.shift[0], z - n.shift[2], hit)) {
+        hit.height += n.shift[1];
+        return hit;
       }
     }
-    const float model = s.heights[static_cast<std::size_t>(tz) * s.width + tx];
-    if (model < hit.height) hit = {model, Surface::Model};
+    hit.height = found->second.terrain->Height(x, z);
     return hit;
   }
 }

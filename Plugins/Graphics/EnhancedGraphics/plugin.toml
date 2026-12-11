@@ -1,6 +1,6 @@
 name = "EnhancedGraphics"
 category = "Graphics"
-version = "3.3.1"
+version = "3.3.2"
 description = "Modern rendering for the DirectX 9 and DirectX 12 renderers: colour grading, weather and time-of-day looks, sharpening, light diffusion (bloom), camera motion blur, a tilt-shift lens, a grey screen when dead, real-time shadows of the ground, buildings, trees and characters, water with depth, reflections and shore foam, and smoother map and monster animations. The interface is never affected. A balanced look is on by default; open Graphics > Enhanced graphics in the game settings (or type /graphics in the chat) to change every setting while playing, switch back to the classic look, or save your own presets."
 libs = ["d3d9.lib", "d3d12.lib", "d3dcompiler.lib", "user32.lib", "winmm.lib"]
 

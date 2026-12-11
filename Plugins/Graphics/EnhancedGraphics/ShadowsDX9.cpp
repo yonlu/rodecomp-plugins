@@ -155,6 +155,15 @@ float4 PSSprite(float2 uv : TEXCOORD0, float3 light : TEXCOORD1) : COLOR0 {
       }
     }
 
+    struct FixedBuffer {
+      std::uint64_t key = 0;
+      unsigned revision = 0;
+      unsigned count = 0;
+      unsigned lastUsed = 0;
+      IDirect3DVertexBuffer9* vb = nullptr;
+    };
+    constexpr std::size_t kMaxFixedBuffers = 16;
+
     struct State {
       IDirect3DDevice9* device = nullptr;
       bool failed = false;
@@ -176,9 +185,8 @@ float4 PSSprite(float2 uv : TEXCOORD0, float3 light : TEXCOORD1) : COLOR0 {
       IDirect3DTexture9* sceneDepth = nullptr;      // INTZ, the size of the screen
       IDirect3DSurface9* sceneDepthSurface = nullptr;
       IDirect3DSurface9* ownDepth = nullptr;        // the device's depth buffer while sceneDepth replaces it
-      IDirect3DVertexBuffer9* fixed = nullptr;
-      unsigned fixedRevision = 0;
-      unsigned fixedCount = 0;
+      std::vector<FixedBuffer> fixedBuffers;
+      unsigned useCounter = 0;
     } g_state;
 
     ID3DBlob* Compile(const char* entry, const char* profile) {
@@ -265,23 +273,56 @@ float4 PSSprite(float2 uv : TEXCOORD0, float3 light : TEXCOORD1) : COLOR0 {
       return true;
     }
 
-    bool UploadFixed(IDirect3DDevice9* device, const ShadowCasters& casters) {
-      if (g_state.fixedRevision == casters.fixedRevision && (g_state.fixed || casters.fixed.empty())) return true;
-      Release(g_state.fixed);
-      g_state.fixedRevision = casters.fixedRevision;
-      g_state.fixedCount = 0;
-      if (casters.fixed.empty()) return true;
-      const UINT bytes = static_cast<UINT>(casters.fixed.size() * sizeof(ShadowVertex));
-      void* memory = nullptr;
-      if (FAILED(device->CreateVertexBuffer(bytes, D3DUSAGE_WRITEONLY, kCasterFvf, D3DPOOL_DEFAULT, &g_state.fixed, nullptr)) ||
-          FAILED(g_state.fixed->Lock(0, bytes, &memory, 0))) {
-        Release(g_state.fixed);
-        return false;
+    IDirect3DVertexBuffer9* EnsureFixedBuffer(IDirect3DDevice9* device, const ShadowFixedMap& map, unsigned& outCount) {
+      outCount = 0;
+      if (!map.vertices || map.vertices->empty()) return nullptr;
+      for (FixedBuffer& entry : g_state.fixedBuffers) {
+        if (entry.key == map.key) {
+          entry.lastUsed = ++g_state.useCounter;
+          if (entry.revision == map.revision && entry.vb) {
+            outCount = entry.count;
+            return entry.vb;
+          }
+          Release(entry.vb);
+          entry.revision = map.revision;
+          entry.count = 0;
+          const UINT bytes = static_cast<UINT>(map.vertices->size() * sizeof(ShadowVertex));
+          void* memory = nullptr;
+          if (FAILED(device->CreateVertexBuffer(bytes, D3DUSAGE_WRITEONLY, kCasterFvf, D3DPOOL_DEFAULT, &entry.vb, nullptr)) ||
+              FAILED(entry.vb->Lock(0, bytes, &memory, 0))) {
+            Release(entry.vb);
+            return nullptr;
+          }
+          std::memcpy(memory, map.vertices->data(), bytes);
+          entry.vb->Unlock();
+          entry.count = static_cast<unsigned>(map.vertices->size());
+          outCount = entry.count;
+          return entry.vb;
+        }
       }
-      std::memcpy(memory, casters.fixed.data(), bytes);
-      g_state.fixed->Unlock();
-      g_state.fixedCount = static_cast<unsigned>(casters.fixed.size());
-      return true;
+      if (g_state.fixedBuffers.size() >= kMaxFixedBuffers) {
+        auto oldest = std::min_element(g_state.fixedBuffers.begin(), g_state.fixedBuffers.end(),
+                                       [](const FixedBuffer& a, const FixedBuffer& b) { return a.lastUsed < b.lastUsed; });
+        Release(oldest->vb);
+        g_state.fixedBuffers.erase(oldest);
+      }
+      FixedBuffer created;
+      created.key = map.key;
+      created.revision = map.revision;
+      created.lastUsed = ++g_state.useCounter;
+      const UINT bytes = static_cast<UINT>(map.vertices->size() * sizeof(ShadowVertex));
+      void* memory = nullptr;
+      if (FAILED(device->CreateVertexBuffer(bytes, D3DUSAGE_WRITEONLY, kCasterFvf, D3DPOOL_DEFAULT, &created.vb, nullptr)) ||
+          FAILED(created.vb->Lock(0, bytes, &memory, 0))) {
+        Release(created.vb);
+        return nullptr;
+      }
+      std::memcpy(memory, map.vertices->data(), bytes);
+      created.vb->Unlock();
+      created.count = static_cast<unsigned>(map.vertices->size());
+      outCount = created.count;
+      g_state.fixedBuffers.push_back(created);
+      return created.vb;
     }
 
     float Dot(const float* a, const float* b) {
@@ -395,7 +436,9 @@ float4 PSSprite(float2 uv : TEXCOORD0, float3 light : TEXCOORD1) : COLOR0 {
   void ReleaseShadowsDX9() {
     DropSceneDepth();
     Release(g_state.ownDepth);
-    Release(g_state.fixed);
+    for (FixedBuffer& entry : g_state.fixedBuffers) Release(entry.vb);
+    g_state.fixedBuffers.clear();
+    g_state.useCounter = 0;
     Release(g_state.staticSurface);
     Release(g_state.staticMap);
     Release(g_state.spriteReceive);
@@ -411,8 +454,6 @@ float4 PSSprite(float2 uv : TEXCOORD0, float3 light : TEXCOORD1) : COLOR0 {
     Release(g_state.casterVertex);
     g_state.device = nullptr;
     g_state.failed = false;
-    g_state.fixedRevision = 0;
-    g_state.fixedCount = 0;
     g_state.staticReady = false;
   }
 
@@ -446,7 +487,7 @@ float4 PSSprite(float2 uv : TEXCOORD0, float3 light : TEXCOORD1) : COLOR0 {
   void DrawShadowsDX9(IDirect3DDevice9* device, const ShadowView& view, const ShadowCasters& casters) {
     Rows rows;
     g_state.staticReady = false;
-    if (!g_state.ownDepth || device != g_state.device || !Build(view, g_state.width, g_state.height, rows) || !UploadFixed(device, casters)) return;
+    if (!g_state.ownDepth || device != g_state.device || !Build(view, g_state.width, g_state.height, rows)) return;
     IDirect3DSurface9* target = nullptr;
     if (FAILED(device->GetRenderTarget(0, &target))) return;
     if (FAILED(g_state.saved->Capture())) {
@@ -476,11 +517,24 @@ float4 PSSprite(float2 uv : TEXCOORD0, float3 light : TEXCOORD1) : COLOR0 {
       device->SetVertexShader(g_state.casterVertex);
       device->SetFVF(kCasterFvf);
       device->SetVertexShaderConstantF(0, &rows.caster[0][0], 4);
-      if (g_state.fixed) {
+      if (!casters.fixedMaps.empty()) {
         device->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
         device->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-        device->SetStreamSource(0, g_state.fixed, 0, sizeof(ShadowVertex));
-        DrawBatches(device, casters.fixedBatches, nullptr, g_state.fixedCount);
+        for (const ShadowFixedMap& map : casters.fixedMaps) {
+          if (map.batches.empty()) continue;
+          unsigned count = 0;
+          IDirect3DVertexBuffer9* vb = EnsureFixedBuffer(device, map, count);
+          if (!vb) continue;
+          float shifted[4][4];
+          std::memcpy(shifted, rows.caster, sizeof(shifted));
+          for (int r = 0; r < 3; ++r) {
+            shifted[r][3] += rows.caster[r][0] * map.shift[0] + rows.caster[r][1] * map.shift[1] + rows.caster[r][2] * map.shift[2];
+          }
+          device->SetVertexShaderConstantF(0, &shifted[0][0], 4);
+          device->SetStreamSource(0, vb, 0, sizeof(ShadowVertex));
+          DrawBatches(device, map.batches, nullptr, count);
+        }
+        device->SetVertexShaderConstantF(0, &rows.caster[0][0], 4);
         device->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
         device->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
       }

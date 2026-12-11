@@ -11,6 +11,7 @@
 #include "Contents/World/World.h"
 #include "Render/Projection/RenderProjection.h"
 #include "Render/Renderer.h"
+#include "Yufa/Seamless/Seamless.h"
 
 #include <algorithm>
 #include <chrono>
@@ -109,6 +110,17 @@ namespace enhanced {
     }
 
     // Map load, teleport, resize, a skipped or paused view: cuts, not motion.
+    // On a seamless map crossing, bring the previous frame's camera into the new map's coordinate system so motion blur stays smooth.
+    float swapShift[3];
+    if (g_last.valid && mode && seamless::TakeLastSwapShift(g_renderer->frame, swapShift)) {
+      g_last.target.x -= swapShift[0];
+      g_last.target.y -= swapShift[1];
+      g_last.target.z -= swapShift[2];
+      g_last.view[9] += g_last.view[0] * swapShift[0] + g_last.view[3] * swapShift[1] + g_last.view[6] * swapShift[2];
+      g_last.view[10] += g_last.view[1] * swapShift[0] + g_last.view[4] * swapShift[1] + g_last.view[7] * swapShift[2];
+      g_last.view[11] += g_last.view[2] * swapShift[0] + g_last.view[5] * swapShift[1] + g_last.view[8] * swapShift[2];
+      std::memcpy(g_last.mapName, mode->mapName, sizeof(g_last.mapName));
+    }
     const float dx = g_last.target.x - target.x, dy = g_last.target.y - target.y, dz = g_last.target.z - target.z;
     const bool continuous = plane && g_last.valid && g_last.frame + 1 == g_renderer->frame && dt > 0.0 && dt < 0.2 && g_last.width == vp.width &&
                             g_last.height == vp.height && dx * dx + dy * dy + dz * dz < 100.0f * 100.0f && mode &&

@@ -50,10 +50,14 @@
 #include "Render/Projection/RenderProjection.h"
 #include "UI/GameSettings/TalkType.h"
 #include "Render/Renderer.h"
+#include "Yufa/Seamless/Seamless.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace enhanced {
   namespace {
@@ -68,16 +72,36 @@ namespace enhanced {
     };
 
     struct ModelRange {
-      float x, z, radius;      // on the ground plane
-      unsigned first, count;   // in State::batches
+      const C3dActor* actor = nullptr;  // non-null for models (used to skip seamless hidden models); null for terrain blocks
+      float x, z, radius;               // on the ground plane
+      unsigned first, count;            // in MapCache::modelBatches or terrainBatches
+    };
+
+    struct MapCache {
+      std::uint64_t token = 0;
+      const GroundGeometry* ground = nullptr;
+      int built = 0;                           // world.models[0, built) are in modelVertices
+      bool modelsFull = false;
+      bool warnedModels = false;
+      unsigned modelsRevision = 0;
+      std::vector<ShadowVertex> modelVertices;
+      std::vector<ShadowBatch> modelBatches;
+      std::vector<ModelRange> models;
+
+      bool terrainBuilt = false;
+      bool terrainFull = false;
+      bool warnedTerrain = false;
+      std::uint64_t terrainHiddenSig = 0;
+      unsigned terrainRevision = 0;
+      std::vector<ShadowVertex> terrainVertices;
+      std::vector<ShadowBatch> terrainBatches;
+      std::vector<ModelRange> terrainBlocks;
+
+      unsigned lastSeenFrame = 0;
     };
 
     struct State {
-      const GroundGeometry* ground = nullptr;  // the map the fixed casters were built for
-      int built = 0;                           // world.models[0, built) are in them
-      bool full = false;
-      std::vector<ShadowBatch> batches;        // every model's, in model order
-      std::vector<ModelRange> models;
+      std::unordered_map<std::uint64_t, MapCache> maps;
       std::vector<vector3d> scratch;
       std::vector<Card> cards;
       ShadowCasters casters;
@@ -90,7 +114,9 @@ namespace enhanced {
 
     const CRenderObject* g_caster;
 
-    bool g_terrainBuilt;  // the ground of State::ground is in the fixed casters
+    constexpr int kMaxSeamlessNeighbors = 8;
+    constexpr std::chrono::microseconds kCurrentBuildBudget{2500};
+    constexpr std::chrono::microseconds kNeighborBuildBudget{1500};
 
     void (CRenderObject::*g_objectShadow)(int, float);
     void (CRenderObject::*g_drawQuad)(const SpriteQuad&, const std::uint32_t*, int, float, float, int);
@@ -103,14 +129,14 @@ namespace enhanced {
       return texture ? static_cast<CTextureDX9*>(texture)->NativeTexture() : nullptr;
     }
 
-    void AddModel(C3dActor& model) {
-      State& s = g_state;
+    void AddModel(MapCache& map, C3dActor& model) {
       ModelRange range;
-      range.first = static_cast<unsigned>(s.batches.size());
-      std::vector<ShadowVertex>& out = s.casters.fixed;
-      VisitModelFaces(model, s.scratch, [&](const C3dNode& node, int index, const vector3d& a, const vector3d& b, const vector3d& c) {
+      range.actor = &model;
+      range.first = static_cast<unsigned>(map.modelBatches.size());
+      std::vector<ShadowVertex>& out = map.modelVertices;
+      VisitModelFaces(model, g_state.scratch, [&](const C3dNode& node, int index, const vector3d& a, const vector3d& b, const vector3d& c) {
         if (out.size() + 3 > kMaxFixedVertices) {
-          s.full = true;
+          map.modelsFull = true;
           return;
         }
         // The face's own texture coordinates (C3dNode::Draw reads them from faceState); without them it is solid.
@@ -122,34 +148,50 @@ namespace enhanced {
         out.push_back({a.x, a.y, a.z, uv[0][0], uv[0][1]});
         out.push_back({b.x, b.y, b.z, uv[1][0], uv[1][1]});
         out.push_back({c.x, c.y, c.z, uv[2][0], uv[2][1]});
-        if (s.batches.size() > range.first && s.batches.back().texture == texture) {
-          s.batches.back().count += 3;
+        if (map.modelBatches.size() > range.first && map.modelBatches.back().texture == texture) {
+          map.modelBatches.back().count += 3;
         } else {
-          s.batches.push_back({texture, first, 3});
+          map.modelBatches.push_back({texture, first, 3});
         }
       });
-      range.count = static_cast<unsigned>(s.batches.size()) - range.first;
+      range.count = static_cast<unsigned>(map.modelBatches.size()) - range.first;
       if (range.count == 0) return;
       const float dx = (model.maximum[0] - model.minimum[0]) * 0.5f, dz = (model.maximum[2] - model.minimum[2]) * 0.5f;
       range.x = model.minimum[0] + dx;
       range.z = model.minimum[2] + dz;
       range.radius = std::sqrt(dx * dx + dz * dz);
-      s.models.push_back(range);
+      map.models.push_back(range);
     }
 
-    // The ground as a caster: every cell's top and its two walls, in blocks of cells that are drawn into the depth map
-    // only near the view, like the models.
-    void AddTerrain(const GroundGeometry& ground) {
-      State& s = g_state;
+    // The ground as a caster: every owned cell's top and its two walls, in blocks of cells drawn into the depth map
+    // only near the view, like the models. Hidden cells (owned by a seamless neighbor) are skipped so they cast none.
+    void BuildTerrain(MapCache& map, const GroundGeometry& ground, const std::vector<int>* hiddenCells, std::uint64_t hiddenSig) {
+      map.terrainVertices.clear();
+      map.terrainBatches.clear();
+      map.terrainBlocks.clear();
+      map.terrainFull = false;
+      map.terrainBuilt = true;
+      map.terrainHiddenSig = hiddenSig;
+      ++map.terrainRevision;
+
+      const std::size_t totalCells = static_cast<std::size_t>(ground.width) * ground.height;
+      std::vector<std::uint8_t> hiddenMask;
+      if (hiddenCells && !hiddenCells->empty()) {
+        hiddenMask.assign(totalCells, 0);
+        for (int index : *hiddenCells) {
+          if (index >= 0 && static_cast<std::size_t>(index) < totalCells) hiddenMask[static_cast<std::size_t>(index)] = 1;
+        }
+      }
+
       constexpr int kBlock = 16;
-      std::vector<ShadowVertex>& out = s.casters.fixed;
+      std::vector<ShadowVertex>& out = map.terrainVertices;
       const auto add = [&](const GroundQuad* quad, bool wall) {
         if (!quad) return;
         const GroundVertex* v = quad->vertices;
         // A wall between two cells at the same height has no area.
         if (wall && v[0].position[1] == v[2].position[1] && v[1].position[1] == v[3].position[1]) return;
         if (out.size() + 6 > kMaxFixedVertices) {
-          s.full = true;
+          map.terrainFull = true;
           return;
         }
         static constexpr int order[6] = {0, 1, 2, 2, 1, 3};  // GroundQuad is a strip
@@ -161,7 +203,9 @@ namespace enhanced {
           const unsigned first = static_cast<unsigned>(out.size());
           for (int r = row; r < rowEnd; ++r) {
             for (int c = column; c < columnEnd; ++c) {
-              const GroundCell& cell = ground.cells[static_cast<std::size_t>(r) * ground.width + c];
+              const std::size_t idx = static_cast<std::size_t>(r) * ground.width + c;
+              if (!hiddenMask.empty() && hiddenMask[idx]) continue;
+              const GroundCell& cell = ground.cells[idx];
               add(cell.top, false);
               add(cell.side1, true);
               add(cell.side2, true);
@@ -171,41 +215,141 @@ namespace enhanced {
           if (count == 0) continue;
           const float columns = static_cast<float>(columnEnd - column), rows = static_cast<float>(rowEnd - row);
           ModelRange range;
+          range.actor = nullptr;
           range.x = (static_cast<float>(column - ground.width / 2) + columns * 0.5f) * ground.cellSize;
           range.z = (static_cast<float>(row - ground.height / 2) + rows * 0.5f) * ground.cellSize;
           range.radius = 0.5f * ground.cellSize * std::sqrt(columns * columns + rows * rows);
-          range.first = static_cast<unsigned>(s.batches.size());
+          range.first = static_cast<unsigned>(map.terrainBatches.size());
           range.count = 1;
-          s.batches.push_back({nullptr, first, count});
-          s.models.push_back(range);
+          map.terrainBatches.push_back({nullptr, first, count});
+          map.terrainBlocks.push_back(range);
+        }
+      }
+      if (map.terrainFull && !map.warnedTerrain) {
+        map.warnedTerrain = true;
+        g_host->Log("%s: this map has more ground than the shadows hold; part of it casts none", kName);
+      }
+    }
+
+    std::uint64_t CacheKey(const GroundGeometry* ground, std::uint64_t seamlessToken) {
+      if (seamlessToken != 0) return seamlessToken;
+      return (1ULL << 63) | static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ground));
+    }
+
+    MapCache& EnsureMapCache(const GroundGeometry* ground, std::uint64_t token) {
+      MapCache& map = g_state.maps[token];
+      if (map.token != token || map.ground != ground) {
+        map = MapCache{};
+        map.token = token;
+        map.ground = ground;
+      }
+      map.lastSeenFrame = g_renderer ? g_renderer->frame : 0;
+      return map;
+    }
+
+    void UpdateMapCache(
+      MapCache& map, CWorld& world, const std::vector<int>* hiddenCells, std::uint64_t hiddenSig,
+      std::chrono::microseconds budget
+    ) {
+      const GroundGeometry& ground = *world.ground;
+      const auto start = std::chrono::steady_clock::now();
+      if ((!map.terrainBuilt || map.terrainHiddenSig != hiddenSig) && ground.width > 0 &&
+          ground.cells.size() == static_cast<std::size_t>(ground.width) * ground.height) {
+        BuildTerrain(map, ground, hiddenCells, hiddenSig);
+        if (budget.count() > 0 && std::chrono::steady_clock::now() - start >= budget) return;
+      }
+      // Models load on a worker thread; the game publishes them in order (CWorld::OnProcess), and only those are safe.
+      const int published = std::min(world.published, static_cast<int>(world.models.size()));
+      if (map.built < published) {
+        const int before = map.built;
+        for (; map.built < published; ++map.built) {
+          if (C3dActor* model = world.models[map.built]) AddModel(map, *model);
+          if (budget.count() > 0 && std::chrono::steady_clock::now() - start >= budget) {
+            ++map.built;
+            break;
+          }
+        }
+        if (map.built != before) ++map.modelsRevision;
+        if (map.modelsFull && !map.warnedModels) {
+          map.warnedModels = true;
+          g_host->Log("%s: this map has more model geometry than the shadows hold; some models cast none", kName);
         }
       }
     }
 
-    void ResetWorld(const GroundGeometry* ground) {
-      State& s = g_state;
-      s.ground = ground;
-      s.built = 0;
-      s.full = false;
-      g_terrainBuilt = false;
-      s.batches.clear();
-      s.models.clear();
-      s.casters.fixed.clear();
-      s.casters.fixedBatches.clear();
-      ++s.casters.fixedRevision;
+    void GatherMapPasses(
+      const MapCache& map, const float shift[3], const std::vector<C3dActor*>* hiddenModels,
+      const vector3d& target, float shadowRadius
+    ) {
+      const float localTargetX = target.x - shift[0];
+      const float localTargetZ = target.z - shift[2];
+
+      if (!map.terrainVertices.empty()) {
+        ShadowFixedMap pass;
+        pass.key = map.token * 2ULL + 1ULL;
+        pass.vertices = &map.terrainVertices;
+        pass.revision = map.terrainRevision;
+        std::copy_n(shift, 3, pass.shift);
+        for (const ModelRange& block : map.terrainBlocks) {
+          const float dx = block.x - localTargetX, dz = block.z - localTargetZ, reach = 2.0f * shadowRadius + block.radius;
+          if (dx * dx + dz * dz > reach * reach) continue;
+          pass.batches.insert(pass.batches.end(), map.terrainBatches.begin() + block.first, map.terrainBatches.begin() + block.first + block.count);
+        }
+        if (!pass.batches.empty()) g_state.casters.fixedMaps.push_back(std::move(pass));
+      }
+
+      if (!map.modelVertices.empty()) {
+        std::unordered_set<const C3dActor*> hiddenSet;
+        if (hiddenModels && !hiddenModels->empty()) {
+          hiddenSet.reserve(hiddenModels->size() * 2);
+          for (const C3dActor* actor : *hiddenModels) hiddenSet.insert(actor);
+        }
+        ShadowFixedMap pass;
+        pass.key = map.token * 2ULL;
+        pass.vertices = &map.modelVertices;
+        pass.revision = map.modelsRevision;
+        std::copy_n(shift, 3, pass.shift);
+        for (const ModelRange& model : map.models) {
+          if (!hiddenSet.empty() && hiddenSet.find(model.actor) != hiddenSet.end()) continue;
+          const float dx = model.x - localTargetX, dz = model.z - localTargetZ, reach = 2.0f * shadowRadius + model.radius;
+          if (dx * dx + dz * dz > reach * reach) continue;
+          pass.batches.insert(pass.batches.end(), map.modelBatches.begin() + model.first, map.modelBatches.begin() + model.first + model.count);
+        }
+        if (!pass.batches.empty()) g_state.casters.fixedMaps.push_back(std::move(pass));
+      }
+    }
+
+    void ResetAllMaps() {
+      g_state.maps.clear();
+      g_state.casters.fixedMaps.clear();
     }
 
     // The height of the drawn ground at (x, z), from the cell's four corner heights; `fallback` outside the map.
-    float GroundHeight(const GroundGeometry& ground, float x, float z, float fallback) {
-      if (ground.width <= 0 || ground.cellSize <= 0.0f || ground.cells.size() != static_cast<std::size_t>(ground.width) * ground.height) return fallback;
+    bool TryGroundHeight(const GroundGeometry& ground, float x, float z, float& outY) {
+      if (ground.width <= 0 || ground.cellSize <= 0.0f || ground.cells.size() != static_cast<std::size_t>(ground.width) * ground.height) return false;
       const float fx = x / ground.cellSize + static_cast<float>(ground.width / 2), fz = z / ground.cellSize + static_cast<float>(ground.height / 2);
       const int column = static_cast<int>(std::floor(fx)), row = static_cast<int>(std::floor(fz));
-      if (column < 0 || row < 0 || column >= ground.width || row >= ground.height) return fallback;
+      if (column < 0 || row < 0 || column >= ground.width || row >= ground.height) return false;
       const GroundCell& cell = ground.cells[static_cast<std::size_t>(row) * ground.width + column];
-      if (!cell.top) return fallback;
+      if (!cell.top) return false;
       const float u = fx - static_cast<float>(column), v = fz - static_cast<float>(row);
       const float front = cell.heights[0] + (cell.heights[1] - cell.heights[0]) * u, back = cell.heights[2] + (cell.heights[3] - cell.heights[2]) * u;
-      return front + (back - front) * v;
+      outY = front + (back - front) * v;
+      return true;
+    }
+
+    float GroundHeight(
+      const GroundGeometry& ground, const seamless::NeighborView* neighbors, int neighborCount,
+      float x, float z, float fallback
+    ) {
+      float y = 0.0f;
+      if (TryGroundHeight(ground, x, z, y)) return y;
+      for (int i = 0; i < neighborCount; ++i) {
+        const seamless::NeighborView& n = neighbors[i];
+        if (!n.world || !n.world->ground) continue;
+        if (TryGroundHeight(*n.world->ground, x - n.shift[0], z - n.shift[2], y)) return y + n.shift[1];
+      }
+      return fallback;
     }
 
     // The gathered sprite quads as upright cards facing the sun. A sprite is a flat picture drawn at its actor's
@@ -216,7 +360,7 @@ namespace enhanced {
     // own height comes from the walkability map, which can lie below the drawn ground (the game's round shadow asks
     // the terrain for the same reason), so a card whose actor is under the ground is lifted onto it, and its foot
     // follows the ground's slope across the card.
-    void BuildCards(const GroundGeometry& ground) {
+    void BuildCards(const GroundGeometry& ground, const seamless::NeighborView* neighbors, int neighborCount) {
       State& s = g_state;
       const ShadowView& view = s.view;
       const float* m = view.view;
@@ -248,7 +392,7 @@ namespace enhanced {
         const float screenX = (m[0] * p[0] + m[3] * p[1] + m[6] * p[2] + m[9]) * unitX + view.centerX;
         const float screenY = (m[1] * p[0] + m[4] * p[1] + m[7] * p[2] + m[10]) * unitY + view.centerY;
         // World y grows downwards: a ground above the actor has the smaller y.
-        const float groundY = GroundHeight(ground, p[0], p[2], p[1]);
+        const float groundY = GroundHeight(ground, neighbors, neighborCount, p[0], p[2], p[1]);
         const float base = std::min(p[1], groundY);
         ShadowVertex corner[4];
         ShadowReceiverVertex receiver[4];
@@ -261,7 +405,7 @@ namespace enhanced {
           const float rise = std::min((c.y - screenY) / unitY * (m[4] < 0.0f ? -1.0f : 1.0f), 0.0f);
           const float x = p[0] + acrossX * lateral, z = p[2] + acrossZ * lateral;
           // No steeper than 45 degrees: beside a cliff the card does not climb it.
-          const float slope = std::clamp(GroundHeight(ground, x, z, groundY) - groundY, -std::fabs(lateral), std::fabs(lateral));
+          const float slope = std::clamp(GroundHeight(ground, neighbors, neighborCount, x, z, groundY) - groundY, -std::fabs(lateral), std::fabs(lateral));
           corner[i] = {x, base + rise + slope, z, c.u, c.v};
           // As a receiver the card faces the camera, as the sprite is seen. Its lowest part is compared from a little
           // above the ground, higher the further it is from the actor's point: on a slope the ground beside the actor
@@ -376,23 +520,37 @@ namespace enhanced {
     s.gathering = false;
     CWorld* world = view.scene;
     if (!world || !world->ground || !g_renderer) return;
-    if (s.ground != world->ground) ResetWorld(world->ground);
     const GroundGeometry& ground = *world->ground;
-    if (!g_terrainBuilt && ground.width > 0 && ground.cells.size() == static_cast<std::size_t>(ground.width) * ground.height) {
-      AddTerrain(ground);
-      g_terrainBuilt = true;
-      ++s.casters.fixedRevision;
-      if (s.full) g_host->Log("%s: this map has more ground than the shadows hold; part of it casts none", kName);
-    }
-    // Models load on a worker thread; the game publishes them in order (CWorld::OnProcess), and only those are safe.
-    const int published = std::min(world->published, static_cast<int>(world->models.size()));
-    if (s.built < published) {
-      const bool wasFull = s.full;
-      for (; s.built < published; ++s.built) {
-        if (C3dActor* model = world->models[s.built]) AddModel(*model);
+
+    // Query seamless hidden sets for current map and all visible linked neighbors.
+    const std::vector<int>* curHiddenCells = nullptr;
+    const std::vector<C3dActor*>* curHiddenModels = nullptr;
+    std::uint64_t curHiddenSig = 0;
+    seamless::CurrentHidden(&ground, curHiddenCells, curHiddenModels, curHiddenSig);
+    const std::uint64_t curKey = CacheKey(&ground, seamless::GroundToken(&ground));
+    MapCache& currentMap = EnsureMapCache(&ground, curKey);
+    UpdateMapCache(currentMap, *world, curHiddenCells, curHiddenSig, kCurrentBuildBudget);
+
+    seamless::NeighborView neighbors[kMaxSeamlessNeighbors];
+    const int neighborCount = seamless::NeighborViews(neighbors, kMaxSeamlessNeighbors);
+    bool builtNeighborThisFrame = false;
+    for (int i = 0; i < neighborCount; ++i) {
+      const seamless::NeighborView& n = neighbors[i];
+      if (!n.world || !n.world->ground) continue;
+      MapCache& nCache = EnsureMapCache(n.world->ground, CacheKey(n.world->ground, n.token));
+      const int nPublished = std::min(n.world->published, static_cast<int>(n.world->models.size()));
+      const bool needsWork = !nCache.terrainBuilt || nCache.terrainHiddenSig != n.hiddenSignature || nCache.built < nPublished;
+      if (needsWork && !builtNeighborThisFrame) {
+        UpdateMapCache(nCache, *n.world, n.hiddenCells, n.hiddenSignature, kNeighborBuildBudget);
+        builtNeighborThisFrame = true;
       }
-      ++s.casters.fixedRevision;
-      if (s.full && !wasFull) g_host->Log("%s: this map has more model geometry than the shadows hold; some models cast none", kName);
+    }
+
+    // Evict stale map caches for worlds no longer held by the seamless cache.
+    for (auto it = s.maps.begin(); it != s.maps.end();) {
+      const bool isSeamless = (it->first & (1ULL << 63)) == 0;
+      const bool keep = it->first == curKey || (isSeamless && it->second.ground && seamless::GroundToken(it->second.ground) == it->first);
+      it = keep ? std::next(it) : s.maps.erase(it);
     }
 
     ShadowView& out = s.view;
@@ -430,19 +588,25 @@ namespace enhanced {
     out.opacity = g_settings.shadows;
     out.softness = g_settings.shadowSoftness;
 
-    // A model up to one radius outside the area still reaches into it with its shadow.
-    s.casters.fixedBatches.clear();
-    for (const ModelRange& model : s.models) {
-      const float dx = model.x - target.x, dz = model.z - target.z, reach = 2.0f * out.radius + model.radius;
-      if (dx * dx + dz * dz > reach * reach) continue;
-      s.casters.fixedBatches.insert(s.casters.fixedBatches.end(), s.batches.begin() + model.first, s.batches.begin() + model.first + model.count);
+    // Gather visible caster passes from the current map AND every visible seamless neighbor.
+    s.casters.fixedMaps.clear();
+    static constexpr float kZeroShift[3] = {0.0f, 0.0f, 0.0f};
+    GatherMapPasses(currentMap, kZeroShift, curHiddenModels, target, out.radius);
+    for (int i = 0; i < neighborCount; ++i) {
+      const seamless::NeighborView& n = neighbors[i];
+      if (!n.world || !n.world->ground) continue;
+      const auto found = s.maps.find(CacheKey(n.world->ground, n.token));
+      if (found != s.maps.end()) {
+        GatherMapPasses(found->second, n.shift, n.hiddenModels, target, out.radius);
+      }
     }
-    BuildCards(ground);
+
+    BuildCards(ground, neighbors, neighborCount);
     s.ready = true;
   }
 
   void ForgetShadowWorld() {
-    ResetWorld(nullptr);
+    ResetAllMaps();
     g_state.ready = false;
   }
 

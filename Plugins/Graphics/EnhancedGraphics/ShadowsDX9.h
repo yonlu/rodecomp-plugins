@@ -11,6 +11,7 @@
 #ifndef RAGEXE_PLUGIN_ENHANCEDGRAPHICS_SHADOWSDX9_H
 #define RAGEXE_PLUGIN_ENHANCEDGRAPHICS_SHADOWSDX9_H
 
+#include <cstdint>
 #include <vector>
 
 struct IDirect3DDevice9;
@@ -37,11 +38,17 @@ namespace enhanced {
     float worldX, worldY, worldZ;
   };
 
+  struct ShadowFixedMap {
+    std::uint64_t key = 0;
+    const std::vector<ShadowVertex>* vertices = nullptr;
+    unsigned revision = 0;
+    float shift[3] = {0.0f, 0.0f, 0.0f};
+    std::vector<ShadowBatch> batches;
+  };
+
   struct ShadowCasters {
-    // The map: uploaded to the GPU again only when `fixedRevision` changes. Texture coordinates repeat.
-    std::vector<ShadowVertex> fixed;
-    std::vector<ShadowBatch> fixedBatches;
-    unsigned fixedRevision = 0;
+    // One or more static maps (current map + visible seamless neighbors), each cached on the GPU by (key, revision).
+    std::vector<ShadowFixedMap> fixedMaps;
     // This frame's sprites.
     std::vector<ShadowVertex> moving;
     std::vector<ShadowBatch> movingBatches;

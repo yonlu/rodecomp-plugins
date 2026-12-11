@@ -27,6 +27,7 @@
 #include "Render/Primitives/TextureQuad.h"
 #include "Render/Projection/RenderProjection.h"
 #include "Render/Renderer.h"
+#include "Yufa/Seamless/Seamless.h"
 
 #include <algorithm>
 #include <cmath>
@@ -106,6 +107,12 @@ namespace enhanced {
           g_runs = 0;
           g_refused = false;
           std::copy_n(matrix, 12, g_view);
+          float shift[3];
+          if (seamless::ActiveRenderShift(shift)) {
+            g_view[9] -= g_view[0] * shift[0] + g_view[3] * shift[1] + g_view[6] * shift[2];
+            g_view[10] -= g_view[1] * shift[0] + g_view[4] * shift[1] + g_view[7] * shift[2];
+            g_view[11] -= g_view[2] * shift[0] + g_view[5] * shift[1] + g_view[8] * shift[2];
+          }
           g_tile = 4.0f * this->cellSize;  // SetWaterTextureCoordinates: one repeat over 4 cells
         }
         int partition = 0;
@@ -241,7 +248,16 @@ namespace enhanced {
     if (ShadowBackend()) {
       // DirectX 9: BuildWaterPrimitive projected these corners (their heights are the cell's wave).
       Corners corners;
-      for (int i = 0; i < 4; ++i) std::copy_n(g_cell->cell->corners[i], 3, corners.world[i]);
+      float shift[3] = {0.0f, 0.0f, 0.0f};
+      const bool shifted = seamless::ActiveRenderShift(shift);
+      for (int i = 0; i < 4; ++i) {
+        std::copy_n(g_cell->cell->corners[i], 3, corners.world[i]);
+        if (shifted) {
+          corners.world[i][0] += shift[0];
+          corners.world[i][1] += shift[1];
+          corners.world[i][2] += shift[2];
+        }
+      }
       g_quads[command] = corners;
       return;
     }
