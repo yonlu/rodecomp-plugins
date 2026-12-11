@@ -1,0 +1,19 @@
+name = "PlaytestBridge"
+category = "System"
+version = "1.0.0"
+description = "Localhost HTTP/JSON bridge for automated playtesting and visual audits (state inspection, PNG screenshots, and deterministic actions). Stays dormant unless enabled or started with YUFA_PLAYTEST_PORT."
+libs = ["ws2_32.lib", "gdiplus.lib", "user32.lib", "gdi32.lib", "ole32.lib", "winmm.lib"]
+
+[settings.Enabled]
+type = "bool"
+label = "Enable playtest bridge"
+description = "Start the local HTTP bridge when the client launches. Setting the YUFA_PLAYTEST_PORT environment variable also enables it for that run."
+default = false
+
+[settings.Port]
+type = "int"
+label = "Bridge port"
+description = "Localhost (127.0.0.1) TCP port used when enabled without YUFA_PLAYTEST_PORT."
+default = 19500
+min = 1024
+max = 65535
